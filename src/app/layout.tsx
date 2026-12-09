@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   title: "TrainMe",
   description: "Personal workout tracker",
   appleWebApp: { capable: true, title: "TrainMe", statusBarStyle: "black-translucent" },
-  other: { "mobile-web-app-capable": "yes" },
+  other: { "apple-mobile-web-app-capable": "yes" },
   icons: {
     icon: "/icons/icon-192.png",
     apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180" }],
