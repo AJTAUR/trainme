@@ -121,6 +121,19 @@ target reps/weight, actual reps/weight, unit, duration, distance, completed_at, 
   muscle) -> owner media_url if set. Exercise data pinned to a commit SHA, not a
   moving branch. Verify the pinned revision's license text before launch.
 
+## Screen lock behaviour (v4, owner decision)
+- While the app is open, the phone must not auto-lock: request Screen Wake Lock
+  when a workout starts; re-request on every visibilitychange (it is released
+  whenever the page is hidden); release when the workout ends. Fallback if the
+  API is refused or unsupported: a muted looping hidden video (NoSleep-style).
+  Show a small "screen stays on" indicator, and a warning if both methods fail.
+- When the owner locks the phone manually, JS is suspended. All timers (rest,
+  exercise countdown, total workout time) are timestamp-based, so they are correct
+  on unlock; nothing resets. A rest timer that ended while locked shows "rest done".
+- No sound/vibration can fire while locked in v1. Optional later: Web Push alert
+  at rest-timer end (needs Home Screen install + a delayed-job service).
+- Must test on the owner's actual iPhone and iOS version before launch.
+
 ## Export and security (v4)
 - Settings -> Export My Data: JSON of templates, history, schedule versions,
   settings, streak history. Also the real backup; hosted-DB restore is a bonus.
