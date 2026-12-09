@@ -28,6 +28,10 @@ describe("searchExercises", () => {
     });
     expect(r[1].mediaUrl).toBe("https://m/x");
   });
+  it("ids filter returns only those exercises", async () => {
+    expect(names(await searchExercises(db, { ids: ["plank", "curl"] }))).toEqual(["Dumbbell Curl", "Plank"]);
+    expect(await searchExercises(db, { ids: [] })).toEqual([]);
+  });
   it("case-insensitive name search (and escapes wildcards)", async () => {
     expect(names(await searchExercises(db, { q: "DUMBBELL" }))).toEqual(["Dumbbell Curl", "Incline Dumbbell Press"]);
     expect(await searchExercises(db, { q: "%" })).toEqual([]);

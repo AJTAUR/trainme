@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
-import { searchExercises } from "@/lib/exerciseSearch";
+import { MAX_LIMIT, searchExercises } from "@/lib/exerciseSearch";
 
 export const runtime = "nodejs";
 
@@ -12,6 +12,7 @@ export async function GET(req: Request) {
     q: p.get("q") ?? undefined,
     muscle: p.get("muscle") || undefined,
     equipment: p.get("equipment") || undefined,
+    ids: p.has("ids") ? p.get("ids")!.split(",").filter(Boolean).slice(0, MAX_LIMIT) : undefined,
     limit: int(p.get("limit")),
     offset: int(p.get("offset")),
   });

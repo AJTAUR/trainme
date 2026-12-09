@@ -1,4 +1,4 @@
-import { and, asc, eq, ilike, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { exerciseBank } from "@/db/schema";
 import lock from "../../exercise-db.lock.json";
@@ -13,7 +13,7 @@ export type ExerciseSummary = {
   mediaUrl: string | null;
 };
 
-export type ExerciseQuery = { q?: string; muscle?: string; equipment?: string; limit?: number; offset?: number };
+export type ExerciseQuery = { q?: string; muscle?: string; equipment?: string; limit?: number; offset?: number; ids?: string[] };
 
 export const MAX_LIMIT = 60;
 
@@ -23,7 +23,9 @@ export async function searchExercises(db: Db, query: ExerciseQuery): Promise<Exe
   const limit = Math.min(Math.max(Math.trunc(query.limit ?? MAX_LIMIT) || MAX_LIMIT, 1), MAX_LIMIT);
   const offset = Math.max(Math.trunc(query.offset ?? 0) || 0, 0);
   const q = query.q?.trim();
+  if (query.ids && query.ids.length === 0) return [];
   const conds = [
+    query.ids ? inArray(exerciseBank.id, query.ids) : undefined,
     q ? ilike(exerciseBank.name, `%${escapeLike(q)}%`) : undefined,
     query.muscle ? sql`${query.muscle} = ANY(${exerciseBank.primaryMuscles})` : undefined,
     query.equipment ? eq(exerciseBank.equipment, query.equipment) : undefined,
