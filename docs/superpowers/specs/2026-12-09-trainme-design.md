@@ -1,6 +1,6 @@
 # TrainMe: personal workout buddy (design)
 
-Status: DRAFT v2, awaiting owner approval. Date: 2026-12-09.
+Status: DRAFT v3, awaiting owner approval. Date: 2026-12-09.
 
 ## Intent and why
 A single-user workout app the owner uses on iPhone in place of Trainwell. It runs
@@ -19,9 +19,15 @@ reps/weight, no pinch-zoom surprises, large timer readouts visible at arm's leng
 ## Units (owner decision)
 - Default pounds. Switchable to kilograms in settings at any time.
 - Whole numbers only by default. The owner can type a decimal manually if needed.
-- Switching units converts saved workout templates once, with rounding rules
-  (see Open items #1) so values stay gym-realistic (e.g. 20 lb reads as 10 kg,
-  not 9.09).
+- Switching units converts saved workout templates once, using the rounding
+  rule below so values stay gym-realistic (20 lb reads as 10 kg, not 9.09).
+- Rounding rule (owner chose "rule C"; exact steps corrected after the choice):
+  - lb -> kg: convert (lb / 2.2046), then round to the nearest step by the
+    kg result: under 5 kg step 1; 5 to under 20 kg step 2; 20 kg and up step 5.
+    Checks: 5 lb -> 2, 10 -> 5, 20 -> 10, 25 -> 12, 45 -> 20, 135 -> 60, 225 -> 100.
+  - [call] kg -> lb: convert (kg * 2.2046), then round: under 20 lb step 1;
+    20 lb and up step 5. Checks: 10 kg -> 20 lb, 20 kg -> 45 lb, 60 kg -> 130 lb.
+  - Results are whole numbers. Owner can still type decimals manually.
 - [call] Every logged set stores the weight and the unit it was entered in, so
   history never drifts or gets re-rounded. Only templates/targets convert.
 - [call] Switching back converts again from the current values; a round-trip may
@@ -108,9 +114,7 @@ Exact screens and styling, component structure, test setup, exercise-media
 override mechanism (e.g., a `media_url` column), seed/import script details.
 
 ## Open items for the owner
-1. Lb-to-kg rounding rule. Owner's example: 20 lb -> 10 kg. Plain rounding gives 9,
-   so the rule must be coarser. Proposal pending owner confirmation.
-2. Preloaded workouts: owner will post his existing exercise sets later. Until
+1. Preloaded workouts: owner will post his existing exercise sets later. Until
    then the app ships with an empty in-app builder. Owner will send current
    workouts later (video cannot be read reliably; text list or screenshots preferred).
 
