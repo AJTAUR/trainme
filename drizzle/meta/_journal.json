@@ -8,6 +8,13 @@
       "when": 1796859035218,
       "tag": "0000_remarkable_inertia",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796860134081,
+      "tag": "0001_session_exercises_updated_at",
+      "breakpoints": true
     }
   ]
 }

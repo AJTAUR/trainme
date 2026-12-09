@@ -25,7 +25,7 @@ describe("schema", () => {
     const exercise = {
       id: EID, sessionId: SID, position: 0,
       snapshot: { name: "Bench Press", muscles: ["chest"], media: ["a.jpg"] },
-      trackingType: "weighted_reps" as const, replacedFrom: null,
+      trackingType: "weighted_reps" as const, replacedFrom: null, updatedAt: startedAt,
     };
     const set = {
       id: SETID, sessionExerciseId: EID, setNumber: 1,

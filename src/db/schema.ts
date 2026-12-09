@@ -121,6 +121,7 @@ export const sessionExercises = pgTable(
     snapshot: jsonb("snapshot").$type<ExerciseSnapshot>().notNull(),
     trackingType: text("tracking_type").$type<TrackingType>().notNull(),
     replacedFrom: text("replaced_from"),
+    updatedAt: tstz("updated_at").notNull().defaultNow(),
   },
   (t) => [
     check(
