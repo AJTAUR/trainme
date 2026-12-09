@@ -1,1 +1,25 @@
 @import "tailwindcss";
+
+/* Two stacked images alternating: 1.2s per frame, 2.4s cycle. */
+@keyframes exercise-crossfade {
+  0%, 40% { opacity: 1; }
+  50%, 90% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+.exercise-crossfade {
+  animation: exercise-crossfade 2.4s ease-in-out infinite;
+}
+
+.exercise-crossfade:nth-child(2) {
+  animation-delay: -1.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .exercise-crossfade {
+    animation: none;
+  }
+  .exercise-crossfade:nth-child(2) {
+    display: none;
+  }
+}
