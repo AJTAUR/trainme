@@ -24,7 +24,7 @@ describe("searchExercises", () => {
     expect(names(r)).toEqual(["Barbell Bench Press", "Dumbbell Curl", "Incline Dumbbell Press", "Plank"]);
     expect(r[0]).toEqual({
       id: "bench", name: "Barbell Bench Press", primaryMuscles: ["chest"], equipment: "barbell",
-      imageUrls: ["https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@abc/exercises/bench/0.jpg"], mediaUrl: null,
+      imageUrls: ["https://raw.githubusercontent.com/yuhonas/free-exercise-db/abc/exercises/bench/0.jpg"], mediaUrl: null,
     });
     expect(r[1].mediaUrl).toBe("https://m/x");
   });
