@@ -40,6 +40,8 @@ describe("templates routes", () => {
     expect(put.status).toBe(200);
     expect((await DELETE(json({}), { params: Promise.resolve({ id }) })).status).toBe(200);
     expect((await DELETE(json({}), { params: Promise.resolve({ id }) })).status).toBe(404);
-    expect((await PUT(json({ name: "B", items: [] }), { params: Promise.resolve({ id: "nope" }) })).status).toBe(404);
+    expect((await PUT(json({ name: "B", items: [] }), { params: Promise.resolve({ id: "nope" }) })).status).toBe(400);
+    const missing = "00000000-0000-4000-8000-000000000000";
+    expect((await DELETE(json({}), { params: Promise.resolve({ id: missing }) })).status).toBe(404);
   });
 });

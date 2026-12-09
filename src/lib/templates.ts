@@ -117,14 +117,33 @@ export async function createTemplate(db: Db, input: unknown): Promise<Template> 
   return { id: t.id, name, items };
 }
 
-/** Replaces name and items (delete-then-insert; a client retry of the same PUT converges). Null if missing. */
+/**
+ * Replaces name and items. No transaction available, so order is: insert new items after the old
+ * ones, delete the old rows, then renumber. A failure leaves the old items or old+new, never none.
+ * Returns null if the template is missing.
+ */
 export async function updateTemplate(db: Db, id: string, input: unknown): Promise<Template | null> {
   const { name, items } = parseTemplateInput(input);
   await assertExercisesExist(db, items);
   const [t] = await db.update(workoutTemplates).set({ name, updatedAt: new Date() }).where(eq(workoutTemplates.id, id)).returning();
   if (!t) return null;
-  await db.delete(workoutTemplateItems).where(eq(workoutTemplateItems.templateId, id));
-  if (items.length) await db.insert(workoutTemplateItems).values(toRows(id, items));
+  const old = await db.select({ id: workoutTemplateItems.id, position: workoutTemplateItems.position })
+    .from(workoutTemplateItems).where(eq(workoutTemplateItems.templateId, id));
+  const offset = old.reduce((m, r) => Math.max(m, r.position), -1) + 1;
+  let fresh: { id: string }[] = [];
+  if (items.length) {
+    fresh = await db.insert(workoutTemplateItems)
+      .values(toRows(id, items).map((r) => ({ ...r, position: r.position + offset })))
+      .returning({ id: workoutTemplateItems.id });
+  }
+  if (old.length) await db.delete(workoutTemplateItems).where(inArray(workoutTemplateItems.id, old.map((r) => r.id)));
+  try {
+    for (const [i, r] of fresh.entries()) {
+      await db.update(workoutTemplateItems).set({ position: i }).where(eq(workoutTemplateItems.id, r.id));
+    }
+  } catch {
+    // Non-fatal: relative order is already correct.
+  }
   return { id, name, items };
 }
 

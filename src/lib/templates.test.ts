@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createTestDb } from "@/db/testDb";
 import type { Db } from "@/db/client";
-import { exerciseBank, sessionExercises, sessionSets, sessions } from "@/db/schema";
+import { workoutTemplateItems, exerciseBank, sessionExercises, sessionSets, sessions } from "@/db/schema";
 import {
   TemplateValidationError, convertTemplatesUnit, createTemplate, deleteTemplate,
   listTemplates, updateTemplate, type TemplateItem,
@@ -36,6 +36,24 @@ describe("templates", () => {
     const [r] = await listTemplates(db);
     expect(r.name).toBe("Day B");
     expect(r.items).toEqual([pushup, squat]);
+  });
+
+  it("failed item insert during PUT leaves the old items in place", async () => {
+    const t = await createTemplate(db, { name: "Day A", items: [squat, plank] });
+    const failing = new Proxy(db, {
+      get(target, prop) {
+        if (prop === "insert") {
+          return (table: unknown) => {
+            if (table === workoutTemplateItems) throw new Error("boom");
+            return target.insert(table as never);
+          };
+        }
+        const v = Reflect.get(target, prop);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    }) as Db;
+    await expect(updateTemplate(failing, t.id, { name: "Day B", items: [pushup] })).rejects.toThrow("boom");
+    expect((await listTemplates(db))[0].items).toEqual([squat, plank]);
   });
 
   it("update of a missing template returns null", async () => {

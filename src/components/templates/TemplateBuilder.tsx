@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { ExerciseSummary } from "@/lib/exerciseSearch";
 import type { Template, TemplateItem } from "@/lib/templates";
 import type { Unit } from "@/lib/units";
+import { itemWithType } from "@/lib/templateItemDefaults";
 import { ExercisePicker } from "./ExercisePicker";
 import { TemplateItemRow } from "./TemplateItemRow";
 
@@ -61,7 +62,7 @@ export function TemplateBuilder({ id }: { id: string | "new" }) {
 
   function add(e: ExerciseSummary) {
     setExercises((m) => ({ ...m, [e.id]: e }));
-    setDrafts((d) => [...d, { key: nextKey(), item: { exerciseId: e.id, trackingType: "weighted_reps", sets: 3, reps: 10, unit } }]);
+    setDrafts((d) => [...d, { key: nextKey(), item: itemWithType(e.id, "weighted_reps", unit) }]);
     setPicking(false);
   }
 
