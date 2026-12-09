@@ -114,7 +114,7 @@ target reps/weight, actual reps/weight, unit, duration, distance, completed_at, 
   this session only; offer "update template too" as an explicit choice.
 - Previous performance (promoted to v1, cheap and high value): each exercise
   shows last session's sets and weights next to today's targets.
-- Rest timer: auto-start after a set (toggle), skip, +15s, -15s, per-exercise
+- Rest timer (optional, off by default): auto-start after a set (toggle), skip, +15s, -15s, per-exercise
   override, default 60s. Timers are `end_timestamp - now`, recomputed on resume.
   Wake Lock is best-effort, not relied on.
 - Media fallback: 2 images crossfade -> 1 image static -> placeholder (name +
@@ -130,8 +130,14 @@ target reps/weight, actual reps/weight, unit, duration, distance, completed_at, 
 - When the owner locks the phone manually, JS is suspended. All timers (rest,
   exercise countdown, total workout time) are timestamp-based, so they are correct
   on unlock; nothing resets. A rest timer that ended while locked shows "rest done".
-- No sound/vibration can fire while locked in v1. Optional later: Web Push alert
-  at rest-timer end (needs Home Screen install + a delayed-job service).
+- Timed-set alert while locked (owner decision, in scope, built after the core
+  app): when a timed exercise starts, the server schedules a Web Push for its end
+  time. [call] Delayed job via Upstash QStash (free tier) calling an API route;
+  the route skips sending if the set was already finished/cancelled. Needs Home
+  Screen install and a notification-permission tap. In-app sound plays when open.
+  Focus modes may suppress the notification (user setting, not ours).
+- Non-timed exercises have no timer: the owner completes the set and presses
+  Finish. [call] Rest timer exists but is OFF by default (toggle in settings).
 - Must test on the owner's actual iPhone and iOS version before launch.
 
 ## Export and security (v4)
