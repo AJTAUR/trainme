@@ -1,6 +1,6 @@
 # TrainMe: personal workout buddy (design)
 
-Status: DRAFT v3, awaiting owner approval. Date: 2026-12-09.
+Status: DRAFT v4, awaiting owner approval. Date: 2026-12-09.
 
 ## Intent and why
 A single-user workout app the owner uses on iPhone in place of Trainwell. It runs
@@ -69,7 +69,71 @@ reps/weight, no pinch-zoom surprises, large timer readouts visible at arm's leng
   Also shown: days since last miss, longest streak, total workouts.
 - Extra unscheduled workouts are logged as bonus; they do not change the streak.
   (Owner's call to revisit.)
-- "Completed" = session finished with at least one logged set.
+- "Completed" = session explicitly finished with at least one logged set.
+  Stopped/discarded or stale sessions are "abandoned": kept in history, never count.
+
+## Schedule versioning (v4)
+- Schedule = versions (effective_from date + weekdays) plus per-date overrides.
+  Streak math for any past date uses the version in force on that date.
+- Changing the weekly pattern only creates a version effective today or later.
+  Past versions and past overrides are immutable.
+- A completed session is credited to the local date it was **started** (my call:
+  a 11:50 PM start that ends after midnight still counts for that day).
+- Two sessions on one scheduled day = one credit. Session on a rest day = bonus.
+- Deleting a completed session recomputes streak from remaining sessions.
+- Shown: current streak, longest streak, total workouts, days since last miss.
+  (Consecutive scheduled workouts, not consecutive calendar days.)
+
+## Offline sync (v4)
+- Active workout persisted in IndexedDB; call navigator.storage.persist() on first
+  run. The server is the long-term source of truth.
+- Every session, session_exercise and set gets a client-generated UUID. Server
+  writes are upserts by UUID, so a retry can never duplicate a set.
+- Writes go to IndexedDB first, then a pending queue flushes when online
+  (retry with backoff). Conflict rule: last write wins by updated_at (one user).
+- Store local completion timestamp, server received_at, and timezone. Streak uses
+  the local timestamp. Client clocks are trusted (single user; accepted risk).
+- [call] No separate sync_events table: the pending queue lives in IndexedDB.
+
+## Data model (v4)
+users; settings (units, timezone, rest default, auto-rest); exercise_bank
+(primary/secondary muscles, equipment, category, instructions, image refs,
+media_url override, source commit SHA); workout_templates + items;
+schedule_versions; schedule_overrides; sessions (status active/paused/completed/
+abandoned, started_at, ended_at, paused_ms, timezone, synced_at);
+session_exercises (snapshot of name/muscles/media at time of workout, tracking
+type, `replaced_from` for in-session swaps); session_sets (id, set_number,
+target reps/weight, actual reps/weight, unit, duration, distance, completed_at, note).
+- Tracking types in schema: weighted_reps, bodyweight_reps, timed, distance,
+  assisted. v1 UI: weighted_reps, bodyweight_reps, timed. Others are schema-only.
+- History reads session_exercises snapshots, never the live exercise bank.
+
+## Workout screen behaviours (v4)
+- Swap: search/filter bank by muscle and equipment, keep position and completed
+  sets, new exercise inherits target sets/reps as editable defaults, applies to
+  this session only; offer "update template too" as an explicit choice.
+- Previous performance (promoted to v1, cheap and high value): each exercise
+  shows last session's sets and weights next to today's targets.
+- Rest timer: auto-start after a set (toggle), skip, +15s, -15s, per-exercise
+  override, default 60s. Timers are `end_timestamp - now`, recomputed on resume.
+  Wake Lock is best-effort, not relied on.
+- Media fallback: 2 images crossfade -> 1 image static -> placeholder (name +
+  muscle) -> owner media_url if set. Exercise data pinned to a commit SHA, not a
+  moving branch. Verify the pinned revision's license text before launch.
+
+## Export and security (v4)
+- Settings -> Export My Data: JSON of templates, history, schedule versions,
+  settings, streak history. Also the real backup; hosted-DB restore is a bonus.
+- bcrypt, signed httpOnly secure cookie with expiry + logout, no registration
+  route, login rate limiting (DB counter, no extra service), env-var secrets.
+
+## Screens (v4)
+Bottom tab bar, five sections: Home (today, streak, week), Workout (full session
+without leaving the screen), Library, History (list + calendar), Settings.
+
+## Roadmap, not v1
+Personal records, progressive-overload charts, body measurements, weekly summary,
+custom exercise creation, push reminders.
 
 ## Constraints
 - Hosting: Vercel. Data: hosted Postgres (free tier). Cost target $0/month.
@@ -96,14 +160,10 @@ clips (MoveKit, ~$4.99 each) as opt-in override. Owner chose "try animations".
   by script; no registration route.
 - [call] Exercise bank seeded from free-exercise-db JSON into Postgres; images
   served from jsDelivr CDN of that repo (public domain), not copied into git.
-- [call] Active workout state kept in localStorage and synced to the server after
-  each set when online and at finish, so a dropped connection loses nothing.
+- [call] Active workout state lives in IndexedDB (see Offline sync).
 - [call] PWA: manifest, apple-touch-icon, standalone display, small service
   worker caching the app shell.
-- [call] Data model: exercise, workout_template (+ items with target sets/reps/
-  weight/duration), schedule_pattern, schedule_override, session (started_at,
-  ended_at, paused_ms), session_set (exercise, reps, weight, duration),
-  settings (timezone, units).
+- [call] Data model: see Data model section.
 - [call] Timers: rest timer between sets (default 60s, editable) and a countdown
   for timed exercises, both computed from timestamps.
 - [call] Streak computed on read from schedule + sessions (no cron needed).
