@@ -1,6 +1,6 @@
 # TrainMe: personal workout buddy (design)
 
-Status: DRAFT, awaiting owner approval. Date: 2026-12-09.
+Status: DRAFT v2, awaiting owner approval. Date: 2026-12-09.
 
 ## Intent and why
 A single-user workout app the owner uses on iPhone in place of Trainwell. It runs
@@ -8,6 +8,24 @@ a workout, shows form visuals, times exercises, lets the owner edit reps/weights
 or swap exercises on the fly, and holds them accountable with a streak. There is
 no coach and no other users. UI is *similar in feel* to Trainwell (mobile-first,
 big cards, one-handed use), not a copy. No Trainwell images, logos, or text.
+
+## Mobile-first (owner decision)
+Designed for an iPhone held in one hand, used as a Home Screen web app. Desktop
+is secondary: a centered phone-width column is acceptable. Rules: tap targets
+at least 44px, primary actions in the thumb zone (bottom of screen), no hover
+dependence, safe-area insets respected (notch/home bar), numeric keypads for
+reps/weight, no pinch-zoom surprises, large timer readouts visible at arm's length.
+
+## Units (owner decision)
+- Default pounds. Switchable to kilograms in settings at any time.
+- Whole numbers only by default. The owner can type a decimal manually if needed.
+- Switching units converts saved workout templates once, with rounding rules
+  (see Open items #1) so values stay gym-realistic (e.g. 20 lb reads as 10 kg,
+  not 9.09).
+- [call] Every logged set stores the weight and the unit it was entered in, so
+  history never drifts or gets re-rounded. Only templates/targets convert.
+- [call] Switching back converts again from the current values; a round-trip may
+  not return the original number. The app warns about this before switching.
 
 ## Goals
 1. Run a workout: ordered exercises, sets/reps/weight, timers for timed
@@ -90,7 +108,11 @@ Exact screens and styling, component structure, test setup, exercise-media
 override mechanism (e.g., a `media_url` column), seed/import script details.
 
 ## Open items for the owner
-1. The actual workouts to preload (templates per day), or start with an empty
-   builder and create them in-app?
-2. Units: lb or kg?
-3. Email to seed as the login (password set at seed time, never committed).
+1. Lb-to-kg rounding rule. Owner's example: 20 lb -> 10 kg. Plain rounding gives 9,
+   so the rule must be coarser. Proposal pending owner confirmation.
+2. Preloaded workouts: owner will post his existing exercise sets later. Until
+   then the app ships with an empty in-app builder. Owner will send current
+   workouts later (video cannot be read reliably; text list or screenshots preferred).
+
+Resolved: units default lb, kg switchable. Login email is the owner's Gmail
+address (seeded by script; password set by owner at seed time, never committed).
