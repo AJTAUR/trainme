@@ -1,16 +1,22 @@
 /* TrainMe service worker.
  * 1. Offline app shell: the Home Screen app reopens to /workout with no signal (pages network-first,
  *    falling back to the last good copy; build assets and icons cache-first).
+ *    The shell (/ and /workout) is saved on install AND re-warmed after the first good page load
+ *    (and on a {type: "warm"} message from the page), because install usually happens on /login,
+ *    signed out, when those pages only answer a redirect.
  * 2. Timed-set alerts pushed while the app is closed or the phone is locked.
  *
- * classify() and shouldCache() mirror src/lib/swStrategy.ts; src/lib/swStrategy.test.ts runs the same
- * cases against both copies, so change them together.
+ * classify(), shouldCache(), missingPrecachePages(), messageType(), PRECACHE_PAGES and OFFLINE_TEXT
+ * mirror src/lib/swStrategy.ts; src/lib/swStrategy.test.ts runs the same cases against both copies,
+ * so change them together.
  */
-const CACHE_NAME = "trainme-shell-v1";
+const CACHE_NAME = "trainme-shell-v2";
 const CACHE_PREFIX = "trainme-";
 const PRECACHE_PAGES = ["/workout", "/"];
 /** On a weak signal, wait this long for the network before showing the cached page. */
 const NAVIGATION_TIMEOUT_MS = 4000;
+const OFFLINE_TEXT =
+  "You're offline. Open TrainMe once with signal, then it works offline. Your workout is saved on this phone.";
 
 const NEVER_CACHED = ["/api", "/login", "/logout"];
 const STATIC_PREFIXES = ["/_next/static/", "/icons/"];
@@ -34,6 +40,20 @@ function shouldCache(response, route) {
   return true;
 }
 
+function missingPrecachePages(cachedUrls, pages) {
+  const have = new Set();
+  for (const u of cachedUrls) {
+    try { have.add(new URL(u).pathname); } catch { /* not a URL: ignore */ }
+  }
+  return pages.filter((p) => !have.has(p));
+}
+
+function messageType(data) {
+  if (!data || typeof data !== "object") return null;
+  const type = data.type;
+  return type === "warm" || type === "clear" ? type : null;
+}
+
 function responseInfo(res) {
   // Responses built in tests have type "default"; real same-origin fetches are "basic".
   const type = res.type === "default" ? "basic" : res.type;
@@ -46,18 +66,72 @@ function pageKey(url) {
   return u.origin + u.pathname;
 }
 
+/** Bumped by a "clear" (log out) so a warm-up already in flight does not put pages back. */
+let generation = 0;
+
+/** Fetches one page and, if it is a good signed-in HTML answer, saves it and the build assets it uses. */
+async function cachePage(cache, page) {
+  const gen = generation;
+  const res = await fetch(page, { credentials: "same-origin" });
+  if (!shouldCache(responseInfo(res), "navigate")) return false; // redirected to /login, error, not HTML
+  const html = await res.clone().text();
+  if (gen !== generation) return false;
+  await cache.put(pageKey(page), res);
+  const assets = [...new Set(html.match(/\/_next\/static\/[^"'\s<>()\\]+/g) || [])];
+  await Promise.all(assets.map((a) => cache.add(a).catch(() => undefined)));
+  return true;
+}
+
 async function precache() {
   const cache = await caches.open(CACHE_NAME);
-  await Promise.all(PRECACHE_PAGES.map(async (page) => {
-    try {
-      const res = await fetch(page, { credentials: "same-origin" });
-      if (!shouldCache(responseInfo(res), "navigate")) return;
-      const html = await res.clone().text();
-      await cache.put(pageKey(page), res);
-      const assets = [...new Set(html.match(/\/_next\/static\/[^"'\s<>()\\]+/g) || [])];
-      await Promise.all(assets.map((a) => cache.add(a).catch(() => undefined)));
-    } catch { /* offline or logged out: pages are cached on the next visit instead */ }
+  await Promise.all(PRECACHE_PAGES.map((page) =>
+    // offline or logged out: warmMissingPages() saves them after the first good page load instead
+    cachePage(cache, page).catch(() => false)));
+}
+
+/** Pages saved by a warm-up in this worker's lifetime: each is warmed at most once (until a clear). */
+const warmed = new Set();
+let warming = null;
+
+/** Saves any shell page that is not cached yet. Never throws, never runs twice at once. */
+function warmMissingPages() {
+  if (warming) return warming;
+  warming = (async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = (await cache.keys()).map((r) => r.url);
+    const todo = missingPrecachePages(cached, PRECACHE_PAGES).filter((p) => !warmed.has(p));
+    await Promise.all(todo.map(async (page) => {
+      if (await cachePage(cache, page).catch(() => false)) warmed.add(page);
+    }));
+  })().catch(() => undefined).finally(() => { warming = null; });
+  return warming;
+}
+
+/** Log out: forget every saved page (they show signed-in data); build assets and icons stay. */
+async function clearPages() {
+  generation += 1;
+  warmed.clear();
+  const names = (await caches.keys()).filter((n) => n.startsWith(CACHE_PREFIX));
+  await Promise.all(names.map(async (name) => {
+    const cache = await caches.open(name);
+    const keys = await cache.keys();
+    await Promise.all(keys
+      .filter((r) => !STATIC_PREFIXES.some((p) => new URL(r.url).pathname.startsWith(p)))
+      .map((r) => cache.delete(r)));
   }));
+}
+
+/** No network and no saved copy: a tiny self-contained page instead of the browser's error. */
+function offlineResponse() {
+  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark"><title>TrainMe: offline</title>
+<style>html,body{margin:0;min-height:100%;background:#0f172a;color:#f1f5f9;font:16px/1.5 -apple-system,system-ui,sans-serif}
+main{max-width:28rem;margin:0 auto;padding:max(2rem,env(safe-area-inset-top)) 1.5rem 2rem}
+button{min-height:2.75rem;padding:0 1.25rem;border:0;border-radius:.5rem;background:#fff;color:#0f172a;font:600 1rem system-ui,sans-serif}</style>
+</head><body><main><h1>TrainMe</h1><p>${OFFLINE_TEXT}</p>
+<button type="button" onclick="location.reload()">Reload</button></main></body></html>`;
+  return new Response(body, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
 self.addEventListener("install", (event) => {
@@ -82,35 +156,69 @@ async function cacheFirst(request) {
   return res;
 }
 
-async function networkFirst(request) {
-  const cache = await caches.open(CACHE_NAME);
+/**
+ * Network-first page load. Returns the response for respondWith and `saved`, which resolves true
+ * once a good (cacheable) network copy of this page has been stored, false otherwise.
+ */
+function networkFirst(request) {
   const key = pageKey(request.url);
+  const cacheP = caches.open(CACHE_NAME);
   const network = fetch(request).then(async (res) => {
-    if (shouldCache(responseInfo(res), "navigate")) await cache.put(key, res.clone()).catch(() => undefined);
-    return res;
+    let saved = false;
+    if (shouldCache(responseInfo(res), "navigate")) {
+      saved = await (await cacheP).put(key, res.clone()).then(() => true, () => false);
+    }
+    return { res, saved };
   });
   network.catch(() => undefined); // a late failure after the cached copy was shown is not an error
-  let timer;
-  const slow = new Promise((resolve) => { timer = setTimeout(resolve, NAVIGATION_TIMEOUT_MS); });
-  try {
-    const first = await Promise.race([network, slow.then(() => null)]);
-    if (first) return first;
-    // Weak signal: show the saved copy if there is one, else keep waiting for the network.
-    return (await cache.match(key)) || (await network);
-  } catch (err) {
-    const hit = await cache.match(key);
-    if (hit) return hit;
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
+  const response = (async () => {
+    const cache = await cacheP;
+    let timer;
+    const slow = new Promise((resolve) => { timer = setTimeout(resolve, NAVIGATION_TIMEOUT_MS); });
+    try {
+      const first = await Promise.race([network, slow.then(() => null)]);
+      if (first) return first.res;
+      // Weak signal: show the saved copy if there is one, else keep waiting for the network.
+      return (await cache.match(key)) || (await network).res;
+    } catch {
+      return (await cache.match(key)) || offlineResponse();
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  const saved = network.then((r) => r.saved, () => false);
+  return { response, saved };
 }
 
 self.addEventListener("fetch", (event) => {
   const route = classify(event.request, self.location.origin);
   if (route === "static") event.respondWith(cacheFirst(event.request));
-  else if (route === "navigate") event.respondWith(networkFirst(event.request));
+  else if (route === "navigate") {
+    const { response, saved } = networkFirst(event.request);
+    event.respondWith(response);
+    // Signed in and online (this page came back good): make sure / and /workout are saved too.
+    event.waitUntil(saved.then((ok) => (ok ? warmMissingPages() : undefined)).catch(() => undefined));
+  }
   // "ignore": no respondWith, the browser goes to the network as usual.
+});
+
+/** Only our own pages (same origin, inside this worker's scope) may warm or clear the cache. */
+function fromOurPage(event) {
+  const source = event.source;
+  if (event.origin && event.origin !== self.location.origin) return false;
+  if (!source || typeof source.url !== "string") return false;
+  try {
+    const scope = (self.registration && self.registration.scope) || `${self.location.origin}/`;
+    return new URL(source.url).origin === self.location.origin && source.url.startsWith(scope);
+  } catch {
+    return false;
+  }
+}
+
+self.addEventListener("message", (event) => {
+  const type = messageType(event.data);
+  if (!type || !fromOurPage(event)) return;
+  event.waitUntil((type === "warm" ? warmMissingPages() : clearPages()).catch(() => undefined));
 });
 
 self.addEventListener("push", (event) => {
