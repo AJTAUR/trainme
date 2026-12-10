@@ -2,6 +2,9 @@
   "name": "trainme",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22.9"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -9,7 +12,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "node --env-file-if-exists=.env.local node_modules/drizzle-kit/bin.cjs migrate",
     "import:exercises": "tsx --env-file-if-exists=.env.local scripts/import-exercises.ts",
     "seed:user": "tsx --env-file-if-exists=.env.local scripts/seed-user.ts",
     "push:keys": "tsx scripts/push-keys.ts",

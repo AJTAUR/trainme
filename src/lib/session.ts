@@ -4,10 +4,16 @@ import { SignJWT, jwtVerify } from "jose";
 export const SESSION_COOKIE = "trainme_session";
 export const SESSION_MAX_AGE_SEC = 30 * 24 * 60 * 60;
 
+/** The .env.example value; also anything still containing "replace" is a placeholder. */
+const EXAMPLE_PLACEHOLDER = "replace-me-with-the-output-of-openssl-rand-base64-48";
+export const SESSION_SECRET_MIN_LENGTH = 40; // `openssl rand -base64 48` prints 64 characters
+
 function secretKey(): Uint8Array {
   const s = process.env.SESSION_SECRET;
-  if (!s || s.length < 32) {
-    throw new Error("SESSION_SECRET must be set to a random string of at least 32 characters");
+  if (!s || s.length < SESSION_SECRET_MIN_LENGTH || s === EXAMPLE_PLACEHOLDER || /replace/i.test(s)) {
+    throw new Error(
+      `SESSION_SECRET must be a random string of at least ${SESSION_SECRET_MIN_LENGTH} characters (run \`openssl rand -base64 48\`), not the example placeholder`,
+    );
   }
   return new TextEncoder().encode(s);
 }
