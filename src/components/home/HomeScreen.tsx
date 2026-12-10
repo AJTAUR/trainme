@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSyncStatus } from "@/components/SyncProvider";
+import { SyncStatusChip } from "@/components/workout/SyncStatusChip";
 import StreakCard, { type StreakData } from "@/components/StreakCard";
 import WeekStrip from "@/components/WeekStrip";
 import WeeklyDaysEditor from "./WeeklyDaysEditor";
@@ -61,6 +63,24 @@ export default function HomeScreen() {
     return () => { alive = false; };
   }, [apply]);
 
+  // A workout finished offline (or a moment ago) is in the local queue; once it has
+  // uploaded, re-read so "Workout done" and the streak catch up without a reload.
+  const { pending, dead } = useSyncStatus();
+  const prevPending = useRef(pending);
+  useEffect(() => {
+    const prev = prevPending.current;
+    prevPending.current = pending;
+    if (prev !== null && prev > 0 && pending === 0) void load();
+  }, [pending, load]);
+
+  // Coming back to the app (Home Screen app resumed) also refreshes.
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === "visible") void load(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [load]);
+  const showSync = (pending ?? 0) > 0 || (dead ?? 0) > 0;
+
   const mutate = useCallback(async (bodies: unknown[]) => {
     setBusy(true); setError(null);
     try {
@@ -105,6 +125,9 @@ export default function HomeScreen() {
     <div className="space-y-4">
       <section aria-label="Today" className="rounded-xl bg-slate-900 p-3">
         <h2 className="text-sm text-slate-400">Today</h2>
+        {showSync && (
+          <div className="mt-2"><SyncStatusChip pendingLabel="Workout saved on this phone, syncing…" /></div>
+        )}
         {doneToday ? (
           <p className="py-3 text-center text-xl font-semibold text-emerald-400">Workout done</p>
         ) : todayScheduled ? (
