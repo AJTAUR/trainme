@@ -131,7 +131,7 @@ export default function HistoryScreen() {
       {more && <button type="button" className="min-h-12 w-full rounded-lg bg-slate-800" onClick={() => void load(rows.length)}>Load more</button>}
 
       {detail && (
-        <div role="dialog" aria-label="Workout details" className="fixed inset-0 z-[60] overflow-y-auto bg-slate-950 p-4 pb-24">
+        <div role="dialog" aria-label="Workout details" className="fixed inset-0 z-[60] overflow-y-auto bg-slate-950 px-4 pb-24 pt-[max(1rem,env(safe-area-inset-top))]">
           <button type="button" onClick={() => setDetail(null)} className="min-h-12 rounded-lg bg-slate-800 px-4">Close</button>
           <h2 className="mt-3 text-lg font-semibold">{localDate(detail.startedAt, detail.timezone)}</h2>
           <p className="text-sm text-slate-400">

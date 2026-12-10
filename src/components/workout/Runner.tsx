@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import type { ActiveWorkout } from "@/lib/sync/types";
 import { adjust } from "@/lib/timer";
+import { primeAudio } from "@/lib/workout/beep";
 import type { LastSet } from "@/lib/workout/lastSets";
+import { onTimedSetCancelled } from "@/lib/workout/timedSetHooks";
 import { updateTemplateAfterSwap } from "@/lib/workout/templateSwap";
 import {
   abandon, addSet, currentExerciseAt, editSet, finish, logSet, loggedSetCount, orderedExercises, pauseSession,
@@ -13,6 +15,7 @@ import { ExercisePanel } from "./ExercisePanel";
 import { FinishBar } from "./FinishBar";
 import { RestTimer } from "./RestTimer";
 import { SwapSheet, type SwapChoice } from "./SwapSheet";
+import { clearStoredTimedSet } from "./TimedSetTimer";
 import { SyncStatusChip } from "./SyncStatusChip";
 
 const doneLabel = (n: number) => `${n} ${n === 1 ? "set" : "sets"} done`;
@@ -61,10 +64,22 @@ export function Runner({ workout, apply, storageFailed, wake, restDefaultSec, au
   const swapTarget = swapping === null ? undefined : currentExerciseAt(workout, swapping);
 
   const log = (seId: string, patch: SetPatch) => {
+    primeAudio(); // inside the tap: iOS only lets the rest timer beep after a gesture
     apply((w) => logSet(w, seId, patch, new Date()));
     if (autoRest && restDefaultSec > 0) setRest(restUntil(restDefaultSec));
   };
   const end = (fn: (w: ActiveWorkout, now: Date) => ActiveWorkout) => {
+    // A timed set may be counting down (its push is scheduled): cancel every open one.
+    const open = new Set<string>();
+    const stored = clearStoredTimedSet();
+    if (stored) open.add(stored);
+    for (const e of exercises) {
+      if (e.trackingType !== "timed" || currentExerciseAt(workout, e.position)?.id !== e.id) continue;
+      const next = setsFor(workout, e.id).find((s) => s.completedAt === null);
+      if (next) open.add(next.id);
+    }
+    for (const id of open) onTimedSetCancelled(id);
+    setRest(null);
     const done = apply((w) => fn(w, new Date()));
     if (done) onEnded(done);
   };

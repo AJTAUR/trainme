@@ -15,6 +15,20 @@ type Run = { setId: string; endsAt: number | null; remainingMs: number; runStart
 
 const STORE_KEY = "trainme.timedSet";
 
+/**
+ * Forgets the stored countdown (the workout ended) and returns its set id, if any,
+ * so the caller can cancel its lock-screen alert.
+ */
+export function clearStoredTimedSet(): string | null {
+  try {
+    const r = JSON.parse(localStorage.getItem(STORE_KEY) ?? "null") as Run | null;
+    localStorage.removeItem(STORE_KEY);
+    return r && typeof r.setId === "string" ? r.setId : null;
+  } catch {
+    return null;
+  }
+}
+
 function loadRun(setId: string): Run | null {
   try {
     const r = JSON.parse(localStorage.getItem(STORE_KEY) ?? "null") as Run | null;

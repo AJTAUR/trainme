@@ -1,6 +1,8 @@
 /**
  * Short WebAudio beep. iOS only allows audio after a user gesture, so call
  * primeAudio() inside a tap handler (e.g. "Start set"); beep() later reuses it.
+ * Any state other than "running" is resumed: iOS reports "interrupted" (not
+ * "suspended") after the phone was locked or a call came in.
  */
 type Ctx = AudioContext;
 let ctx: Ctx | null = null;
@@ -12,7 +14,7 @@ export function primeAudio(): void {
       if (!C) return;
       ctx = new C();
     }
-    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+    if (ctx.state !== "running") void ctx.resume().catch(() => {});
   } catch {
     ctx = null;
   }
@@ -21,7 +23,7 @@ export function primeAudio(): void {
 export function beep(durationMs = 350, frequency = 880): void {
   try {
     if (!ctx) return;
-    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+    if (ctx.state !== "running") void ctx.resume().catch(() => {});
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "sine";

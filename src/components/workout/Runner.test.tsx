@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { ActiveWorkout } from "@/lib/sync/types";
 import { logSet, startSession, swapExercise } from "@/lib/workout/session";
 import * as hooks from "@/lib/workout/timedSetHooks";
+import * as beepMod from "@/lib/workout/beep";
 import { Runner } from "./Runner";
 
 const lookup = {
@@ -164,5 +165,27 @@ describe("Runner", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Dumbbell Bench/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Saved workout not updated/);
     expect(latest.exercises.find((e) => e.position === 0)!.snapshot.exerciseId).toBe("db_bench");
+  });
+
+  it("Finish during a running timed set cancels its push and forgets the stored countdown", () => {
+    const cancelled = vi.spyOn(hooks, "onTimedSetCancelled");
+    const w = startSession(template, lookup, new Date(), "UTC");
+    render(<Harness initial={w} />);
+    fireEvent.click(screen.getByRole("button", { name: "Start set 1" }));
+    expect(localStorage.getItem("trainme.timedSet")).not.toBeNull();
+    const plankSet = w.sets.find((x) => x.sessionExerciseId === w.exercises[1].id)!;
+    cancelled.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save as abandoned" }));
+    expect(latest.session.status).toBe("abandoned");
+    expect(cancelled).toHaveBeenCalledWith(plankSet.id);
+    expect(localStorage.getItem("trainme.timedSet")).toBeNull();
+  });
+
+  it("logging a set primes audio (inside the tap) so the rest timer can beep", () => {
+    const prime = vi.spyOn(beepMod, "primeAudio");
+    render(<Harness initial={startSession(template, lookup, new Date(), "UTC")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Complete set 1" }));
+    expect(prime).toHaveBeenCalled();
   });
 });

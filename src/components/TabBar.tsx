@@ -13,6 +13,8 @@ export const TABS = [
 
 export default function TabBar() {
   const pathname = usePathname();
+  // Signed out: the tabs would only bounce back to /login.
+  if (pathname === "/login") return null;
   return (
     <nav
       aria-label="Primary"
