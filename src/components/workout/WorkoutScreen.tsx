@@ -10,6 +10,7 @@ import type { ActiveWorkout } from "@/lib/sync/types";
 import type { Template } from "@/lib/templates";
 import { elapsedMs, formatDuration } from "@/lib/timer";
 import { primeAudio } from "@/lib/workout/beep";
+import { cacheExercises, readCachedExercises, readCachedTemplates, writeCachedTemplates } from "@/lib/workout/offlineCache";
 import { loggedSetCount, startSession, type ExerciseLookup } from "@/lib/workout/session";
 import { useWakeLockControl } from "@/components/WakeLockProvider";
 import { Runner } from "./Runner";
@@ -19,11 +20,16 @@ async function fetchExercises(ids: string[]): Promise<ExerciseLookup> {
   if (!ids.length) return {};
   try {
     const res = await fetch(`/api/exercises?ids=${ids.map(encodeURIComponent).join(",")}`);
-    if (!res.ok) return {};
+    if (!res.ok) return readCachedExercises(ids);
     const list = (await res.json()) as ExerciseSummary[];
-    return Object.fromEntries(list.map((e) => [e.id, e]));
+    const lookup: ExerciseLookup = Object.fromEntries(list.map((e) => [e.id, {
+      id: e.id, name: e.name, primaryMuscles: e.primaryMuscles, imageUrls: e.imageUrls, mediaUrl: e.mediaUrl,
+    }]));
+    cacheExercises(lookup);
+    return lookup;
   } catch {
-    return {}; // start anyway; snapshots fall back to the exercise id
+    // Offline: names seen on an earlier start, else snapshots fall back to the exercise id.
+    return readCachedExercises(ids);
   }
 }
 
@@ -59,6 +65,7 @@ export function WorkoutScreen({ restDefaultSec: restDefault = 60, autoRest: auto
   useEffect(() => { if (hasWorkout) activateWake(false); }, [hasWorkout, activateWake]);
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [fromCache, setFromCache] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const autoStarted = useRef(false);
@@ -68,8 +75,16 @@ export function WorkoutScreen({ restDefaultSec: restDefault = 60, autoRest: auto
     let cancelled = false;
     fetch("/api/templates")
       .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json() as Promise<Template[]>; })
-      .then((t) => { if (!cancelled) { setTemplates(t); setLoadError(false); } })
-      .catch(() => { if (!cancelled) setLoadError(true); });
+      .then((t) => {
+        writeCachedTemplates(t);
+        if (!cancelled) { setTemplates(t); setLoadError(false); setFromCache(false); }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        // No signal: the last good list saved on this phone still lets him start.
+        const cached = readCachedTemplates();
+        if (cached) { setTemplates(cached); setFromCache(true); } else setLoadError(true);
+      });
     return () => { cancelled = true; };
   }, [loaded, workout]);
 
@@ -129,6 +144,11 @@ export function WorkoutScreen({ restDefaultSec: restDefault = 60, autoRest: auto
       {storageFailed && (
         <p role="alert" className="rounded-lg bg-red-900 p-3 text-sm font-semibold text-red-50">
           This phone cannot save workouts offline. Keep the screen open until you finish.
+        </p>
+      )}
+      {fromCache && (
+        <p role="status" className="rounded-lg bg-slate-800 p-3 text-sm text-slate-300">
+          You are offline. These workouts were saved on this phone earlier.
         </p>
       )}
       {loadError && <p role="alert" className="text-red-400">Could not load workouts. Check your connection.</p>}

@@ -41,3 +41,42 @@ describe("WorkoutScreen settings wiring", () => {
     expect(begin.mock.calls[0][0].session.timezone).toBe("Asia/Tokyo");
   });
 });
+
+describe("WorkoutScreen offline templates", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("keeps the last good template list on this phone", async () => {
+    render(<WorkoutScreen />);
+    await screen.findByRole("button", { name: "Start" });
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("trainme.templates") ?? "null")).toEqual([template]));
+  });
+
+  it("offers Start from the saved list when the network fails", async () => {
+    localStorage.setItem("trainme.templates", JSON.stringify([template]));
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    render(<WorkoutScreen />);
+    const start = await screen.findByRole("button", { name: "Start" });
+    expect(screen.getByText(/offline.*saved on this phone/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load workouts/)).toBeNull();
+    fireEvent.click(start);
+    await waitFor(() => expect(begin).toHaveBeenCalled());
+    expect(begin.mock.calls[0][0].exercises[0].snapshot.exerciseId).toBe("bench");
+  });
+
+  it("uses the saved exercise names when starting offline", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("/api/templates")) return Response.json([template]);
+      if (url.startsWith("/api/exercises")) return Response.json([{ id: "bench", name: "Bench Press", equipment: "barbell", primaryMuscles: ["chest"], imageUrls: [], mediaUrl: null }]);
+      return Response.json({});
+    }));
+    render(<WorkoutScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(1));
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    render(<WorkoutScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+    await waitFor(() => expect(begin).toHaveBeenCalledTimes(2));
+    expect(begin.mock.calls[1][0].exercises[0].snapshot.name).toBe("Bench Press");
+  });
+});
