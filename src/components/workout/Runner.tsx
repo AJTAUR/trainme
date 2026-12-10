@@ -1,0 +1,130 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { ActiveWorkout } from "@/lib/sync/types";
+import { adjust } from "@/lib/timer";
+import type { LastSet } from "@/lib/workout/lastSets";
+import {
+  abandon, addSet, editSet, finish, logSet, loggedSetCount, pauseSession, resumeSession, setsFor, swapExercise,
+  type SetPatch,
+} from "@/lib/workout/session";
+import { ExercisePanel } from "./ExercisePanel";
+import { FinishBar } from "./FinishBar";
+import { RestTimer } from "./RestTimer";
+import { SwapSheet } from "./SwapSheet";
+import { SyncStatusChip } from "./SyncStatusChip";
+
+const restUntil = (sec: number) => ({ endsAt: Date.now() + sec * 1000 });
+
+type Apply = (fn: (w: ActiveWorkout) => ActiveWorkout) => ActiveWorkout | null;
+
+/** Fetches "last time" sets once per exercise id (refetches after a swap introduces a new id). */
+function useLastSets(exerciseIds: string[]): Record<string, LastSet[]> {
+  const [byId, setById] = useState<Record<string, LastSet[]>>({});
+  const key = [...new Set(exerciseIds)].sort().join(",");
+  useEffect(() => {
+    let cancelled = false;
+    for (const id of key ? key.split(",") : []) {
+      if (byId[id]) continue;
+      fetch(`/api/history/last-sets?exerciseId=${encodeURIComponent(id)}`)
+        .then((r) => (r.ok ? (r.json() as Promise<LastSet[]>) : Promise.reject(new Error(String(r.status)))))
+        .then((sets) => { if (!cancelled) setById((m) => ({ ...m, [id]: sets })); })
+        .catch(() => { /* offline: simply no "last time" line */ });
+    }
+    return () => { cancelled = true; };
+    // byId is read only to skip ids already fetched.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return byId;
+}
+
+type Props = {
+  workout: ActiveWorkout;
+  apply: Apply;
+  storageFailed: boolean;
+  wake: { held: boolean; warning: string | null };
+  restDefaultSec: number;
+  autoRest: boolean;
+  onEnded: (w: ActiveWorkout) => void;
+};
+
+/** The whole workout on one scrolling screen with a fixed bottom bar. */
+export function Runner({ workout, apply, storageFailed, wake, restDefaultSec, autoRest, onEnded }: Props) {
+  const [swapping, setSwapping] = useState<number | null>(null);
+  const [rest, setRest] = useState<{ endsAt: number } | null>(null);
+  const exercises = [...workout.exercises].sort((a, b) => a.position - b.position);
+  const lastSets = useLastSets(exercises.map((e) => e.snapshot.exerciseId).filter((x): x is string => !!x));
+  const paused = workout.session.status === "paused";
+  const swapTarget = exercises.find((e) => e.position === swapping);
+
+  const log = (seId: string, patch: SetPatch) => {
+    apply((w) => logSet(w, seId, patch, new Date()));
+    if (autoRest && restDefaultSec > 0) setRest(restUntil(restDefaultSec));
+  };
+  const end = (fn: (w: ActiveWorkout, now: Date) => ActiveWorkout) => {
+    const done = apply((w) => fn(w, new Date()));
+    if (done) onEnded(done);
+  };
+
+  return (
+    <div className="space-y-4 pb-40">
+      <header className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="truncate text-xl font-semibold">{workout.templateName ?? "Workout"}</h1>
+          <SyncStatusChip />
+        </div>
+        {wake.held && <p className="text-xs text-emerald-400">Screen stays on</p>}
+        {wake.warning && <p role="alert" className="text-xs text-amber-400">{wake.warning}</p>}
+        {storageFailed && (
+          <p role="alert" className="rounded-lg bg-red-900 p-3 text-sm font-semibold text-red-50">
+            Not saved on this phone — keep this screen open
+          </p>
+        )}
+      </header>
+
+      {exercises.map((e) => (
+        <ExercisePanel
+          key={e.id}
+          exercise={e}
+          sets={setsFor(workout, e.id)}
+          lastTime={e.snapshot.exerciseId ? lastSets[e.snapshot.exerciseId] : []}
+          onLog={(patch) => log(e.id, patch)}
+          onEdit={(setId, patch) => apply((w) => editSet(w, setId, patch, new Date()))}
+          onAddSet={() => apply((w) => addSet(w, e.id, new Date()))}
+          onSwap={() => setSwapping(e.position)}
+        />
+      ))}
+
+      {rest && (
+        <RestTimer
+          endsAt={rest.endsAt}
+          onAdjust={(d) => setRest((r) => (r ? adjust(r, d, Date.now()) : r))}
+          onSkip={() => setRest(null)}
+        />
+      )}
+
+      <FinishBar
+        startedAt={Date.parse(workout.session.startedAt)}
+        pausedMs={workout.session.pausedMs}
+        paused={paused}
+        pausedAt={paused && workout.pausedAt ? Date.parse(workout.pausedAt) : null}
+        loggedSets={loggedSetCount(workout)}
+        onPause={() => apply((w) => pauseSession(w, new Date()))}
+        onResume={() => apply((w) => resumeSession(w, new Date()))}
+        onFinish={() => end(finish)}
+        onDiscard={() => end(abandon)}
+      />
+
+      {swapTarget && (
+        <SwapSheet
+          currentName={swapTarget.snapshot.name}
+          onClose={() => setSwapping(null)}
+          onPick={(ex) => {
+            apply((w) => swapExercise(w, swapTarget.position, ex, new Date()));
+            setSwapping(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}

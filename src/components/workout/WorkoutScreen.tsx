@@ -1,0 +1,152 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useActiveWorkout } from "@/hooks/useActiveWorkout";
+import { useWorkoutWakeLock } from "@/hooks/useWorkoutWakeLock";
+import type { ExerciseSummary } from "@/lib/exerciseSearch";
+import type { ActiveWorkout } from "@/lib/sync/types";
+import type { Template } from "@/lib/templates";
+import { elapsedMs, formatDuration } from "@/lib/timer";
+import { primeAudio } from "@/lib/workout/beep";
+import { loggedSetCount, startSession, type ExerciseLookup } from "@/lib/workout/session";
+import { Runner } from "./Runner";
+
+const deviceTimeZone = () => {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; }
+};
+
+async function fetchExercises(ids: string[]): Promise<ExerciseLookup> {
+  if (!ids.length) return {};
+  try {
+    const res = await fetch(`/api/exercises?ids=${ids.map(encodeURIComponent).join(",")}`);
+    if (!res.ok) return {};
+    const list = (await res.json()) as ExerciseSummary[];
+    return Object.fromEntries(list.map((e) => [e.id, e]));
+  } catch {
+    return {}; // start anyway; snapshots fall back to the exercise id
+  }
+}
+
+function summaryOf(w: ActiveWorkout): string {
+  const ms = elapsedMs(Date.parse(w.session.startedAt), w.session.pausedMs, Date.parse(w.session.endedAt ?? w.session.updatedAt));
+  return w.session.status === "completed"
+    ? `Workout saved: ${loggedSetCount(w)} sets in ${formatDuration(ms)}.`
+    : "Workout saved as abandoned (it does not count toward your streak).";
+}
+
+export type WorkoutScreenProps = {
+  /** Rest timer length (Task 13 wires the real setting). */
+  restDefaultSec?: number;
+  /** Auto-start a rest timer after each set. Off by default. */
+  autoRest?: boolean;
+};
+
+/** /workout: resumes the active workout, or lists templates with a big Start each (`?start=<id>` auto-starts). */
+export function WorkoutScreen({ restDefaultSec = 60, autoRest = false }: WorkoutScreenProps) {
+  const router = useRouter();
+  const startParam = useSearchParams().get("start");
+  const { workout, loaded, storageFailed, staleClosed, begin, apply } = useActiveWorkout();
+  const wake = useWorkoutWakeLock(workout !== null);
+  const acquireWake = wake.acquire;
+  const [templates, setTemplates] = useState<Template[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [starting, setStarting] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const autoStarted = useRef(false);
+
+  useEffect(() => {
+    if (!loaded || workout) return;
+    let cancelled = false;
+    fetch("/api/templates")
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json() as Promise<Template[]>; })
+      .then((t) => { if (!cancelled) { setTemplates(t); setLoadError(false); } })
+      .catch(() => { if (!cancelled) setLoadError(true); });
+    return () => { cancelled = true; };
+  }, [loaded, workout]);
+
+  const start = useCallback(async (t: Template, fromTap: boolean) => {
+    if (fromTap) {
+      // Inside the tap: iOS allows audio and the wake-lock video fallback only from a gesture.
+      primeAudio();
+      acquireWake();
+    }
+    setStarting(t.id);
+    setNotice(null);
+    const lookup = await fetchExercises([...new Set(t.items.map((i) => i.exerciseId))]);
+    begin(startSession(t, lookup, new Date(), deviceTimeZone()));
+    setStarting(null);
+    window.scrollTo({ top: 0 });
+  }, [begin, acquireWake]);
+
+  // ?start=<templateId> (from Home): start once, then drop the param so a reload resumes instead.
+  useEffect(() => {
+    if (!startParam || !loaded || autoStarted.current) return;
+    if (workout) { autoStarted.current = true; router.replace("/workout"); return; }
+    if (!templates) return;
+    autoStarted.current = true;
+    router.replace("/workout");
+    const t = templates.find((x) => x.id === startParam);
+    // Reacting to the URL param once is the intended effect here.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (t) void start(t, false);
+    else setNotice("That workout no longer exists.");
+  }, [startParam, loaded, workout, templates, router, start]);
+
+  if (!loaded) return <p className="text-slate-400">Loading…</p>;
+
+  if (workout) {
+    return (
+      <Runner
+        workout={workout}
+        apply={apply}
+        storageFailed={storageFailed}
+        wake={wake}
+        restDefaultSec={restDefaultSec}
+        autoRest={autoRest}
+        onEnded={(w) => setNotice(summaryOf(w))}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-4 pb-8">
+      <h1 className="text-xl font-semibold">Workout</h1>
+      {notice && <p role="status" className="rounded-lg bg-slate-800 p-3 text-sm">{notice}</p>}
+      {staleClosed && !notice && (
+        <p role="status" className="rounded-lg bg-slate-800 p-3 text-sm text-slate-300">
+          Your last workout was left open for over 12 hours, so it was saved as abandoned.
+        </p>
+      )}
+      {storageFailed && (
+        <p role="alert" className="rounded-lg bg-red-900 p-3 text-sm font-semibold text-red-50">
+          This phone cannot save workouts offline. Keep the screen open until you finish.
+        </p>
+      )}
+      {loadError && <p role="alert" className="text-red-400">Could not load workouts. Check your connection.</p>}
+      {templates && templates.length === 0 && <p className="text-slate-400">No workouts yet. Create one first.</p>}
+      <ul className="space-y-3">
+        {templates?.map((t) => (
+          <li key={t.id} className="flex items-center gap-3 rounded-2xl border border-slate-700 p-3">
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-lg font-semibold">{t.name}</div>
+              <div className="text-sm text-slate-400">{t.items.length} {t.items.length === 1 ? "exercise" : "exercises"}</div>
+            </div>
+            <button
+              type="button"
+              disabled={starting !== null || t.items.length === 0}
+              onClick={() => void start(t, true)}
+              className="min-h-14 min-w-24 rounded-xl bg-emerald-500 px-5 text-lg font-bold text-slate-900 disabled:opacity-50"
+            >
+              {starting === t.id ? "Starting…" : "Start"}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <Link href="/templates" className="flex min-h-12 items-center justify-center rounded-lg border border-slate-700 px-3">
+        Manage workouts
+      </Link>
+    </div>
+  );
+}

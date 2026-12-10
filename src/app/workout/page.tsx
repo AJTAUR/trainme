@@ -1,12 +1,11 @@
-import Link from "next/link";
+import { Suspense } from "react";
+import { WorkoutScreen } from "@/components/workout/WorkoutScreen";
 
 export default function Page() {
+  // useSearchParams (?start=<templateId>) needs a Suspense boundary for prerendering.
   return (
-    <div>
-      <h1 className="text-xl font-semibold">Workout</h1>
-      <Link href="/templates" className="mt-4 flex min-h-11 items-center rounded-lg border border-slate-700 px-3">
-        Workout templates
-      </Link>
-    </div>
+    <Suspense fallback={<p className="text-slate-400">Loading…</p>}>
+      <WorkoutScreen />
+    </Suspense>
   );
 }
