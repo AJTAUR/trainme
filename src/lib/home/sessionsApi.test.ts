@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createTestDb } from "@/db/testDb";
 import type { Db } from "@/db/client";
 import { scheduleVersions, sessionExercises, sessionSets, sessions } from "@/db/schema";
-import { deleteSession, getSessionDetail, getStreak, listSessions } from "./sessionsApi";
+import { deleteSession, getMonthCalendar, getSessionDetail, getStreak, listSessions } from "./sessionsApi";
 
 let db: Db;
 const ctx = { timezone: "UTC", today: "2026-12-10" };
@@ -110,5 +110,20 @@ describe("deleteSession", () => {
     expect(await db.select().from(sessionSets)).toHaveLength(0);
     expect(await deleteSession(db, s)).toBe(false);
     expect(await deleteSession(db, "bad")).toBe(false);
+  });
+});
+
+describe("getMonthCalendar", () => {
+  it("returns completed and abandoned local dates for the month only, using the stored timezone", async () => {
+    await mkSession({ startedAt: new Date("2026-12-05T10:00:00Z") });
+    await mkSession({ startedAt: new Date("2026-12-06T10:00:00Z"), status: "abandoned" });
+    await mkSession({ startedAt: new Date("2026-11-20T10:00:00Z") });
+    await mkSession({ startedAt: new Date("2026-12-01T03:00:00Z"), timezone: "America/New_York" }); // Nov 30 local
+    await mkSession({ startedAt: new Date("2026-12-31T23:30:00Z"), timezone: "Asia/Tokyo" }); // Jan 1 local
+    await mkSession({ startedAt: new Date("2026-12-07T10:00:00Z"), status: "active", endedAt: null });
+    expect(await getMonthCalendar(db, "2026-12")).toEqual({ completed: ["2026-12-05"], abandoned: ["2026-12-06"] });
+    expect((await getMonthCalendar(db, "2026-11")).completed).toEqual(["2026-11-20", "2026-11-30"]);
+    expect((await getMonthCalendar(db, "2027-01")).completed).toEqual(["2027-01-01"]);
+    await expect(getMonthCalendar(db, "2026-13")).rejects.toThrow();
   });
 });

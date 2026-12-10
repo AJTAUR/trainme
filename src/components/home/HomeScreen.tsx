@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import StreakCard, { type StreakData } from "@/components/StreakCard";
 import WeekStrip from "@/components/WeekStrip";
 import WeeklyDaysEditor from "./WeeklyDaysEditor";
-import { addDays, isScheduled, type Override, type ScheduleVersion } from "@/lib/schedule";
+import { addDays, isScheduled, localDate, type Override, type ScheduleVersion } from "@/lib/schedule";
 import { completedDates, dayState } from "@/lib/home/dayState";
 import { formatDuration } from "@/lib/timer";
 
@@ -66,10 +66,11 @@ export default function HomeScreen() {
     try {
       for (const b of bodies) await postSchedule(b);
       setPicking(false);
-      await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save");
     } finally {
+      // Always re-sync with the server, even after a failure (it may have partially applied).
+      await load();
       setBusy(false);
     }
   }, [load]);
@@ -88,7 +89,7 @@ export default function HomeScreen() {
   const lastDone = sessions.find((s) => s.status === "completed");
   const stateOf = (d: string) => dayState(d, today, versions, overrides, credited);
   const toggleDay = (d: string) => void mutate([{ override: { date: d, scheduled: !isScheduled(d, versions, overrides) } }]);
-  const moveTo = (d: string) => void mutate([{ override: { date: today, scheduled: false } }, { override: { date: d, scheduled: true } }]);
+  const moveTo = (d: string) => void mutate([{ move: { from: today, to: d } }]);
   const bigBtn = "flex min-h-16 w-full items-center justify-center rounded-xl text-lg font-semibold";
 
   const editor = (
@@ -115,8 +116,14 @@ export default function HomeScreen() {
             {picking && (
               <div className="mt-2 grid grid-cols-4 gap-1" role="group" aria-label="Move to">
                 {Array.from({ length: 7 }, (_, i) => addDays(today, i + 1)).map((d) => (
-                  <button key={d} type="button" disabled={busy} onClick={() => moveTo(d)} className="min-h-12 rounded-lg bg-slate-800 text-xs">
+                  <button
+                    key={d} type="button" onClick={() => moveTo(d)}
+                    disabled={busy || isScheduled(d, versions, overrides)}
+                    aria-label={isScheduled(d, versions, overrides) ? `${d.slice(5)} (already scheduled)` : d.slice(5)}
+                    className="min-h-12 rounded-lg bg-slate-800 text-xs disabled:opacity-40"
+                  >
                     {d.slice(5)}
+                    {isScheduled(d, versions, overrides) && <span className="block text-[9px]">scheduled</span>}
                   </button>
                 ))}
               </div>
@@ -136,7 +143,7 @@ export default function HomeScreen() {
 
       <p className="text-sm text-slate-400">
         {lastDone
-          ? `Last workout: ${lastDone.startedAt.slice(0, 10)} · ${lastDone.durationMs === null ? "—" : formatDuration(lastDone.durationMs)} · ${lastDone.setCount} sets`
+          ? `Last workout: ${localDate(lastDone.startedAt, lastDone.timezone)} · ${lastDone.durationMs === null ? "—" : formatDuration(lastDone.durationMs)} · ${lastDone.setCount} sets`
           : "No workouts yet"}
       </p>
 

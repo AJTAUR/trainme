@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { scheduleOverrides, scheduleVersions } from "@/db/schema";
-import { validateScheduleChange, type Override, type ScheduleVersion } from "@/lib/schedule";
+import { isScheduled, validateScheduleChange, type Override, type ScheduleVersion } from "@/lib/schedule";
 import type { OwnerContext } from "./ownerContext";
 
 export class ScheduleError extends Error {}
@@ -54,4 +54,36 @@ export async function removeOverride(db: Db, date: unknown, ctx: OwnerContext): 
   checkDate(date);
   checkNotPast(date, ctx);
   await db.delete(scheduleOverrides).where(eq(scheduleOverrides.date, date));
+}
+
+/** The second step of a move failed: the target day was added but the source day was not removed. */
+export class PartialMoveError extends Error {}
+
+/**
+ * Moves a workout day in one request. Neon-http has no transactions, so the
+ * ADD of the target is written first and the REMOVE of the source second: a
+ * failure in between leaves an extra scheduled day, never a lost one.
+ */
+export async function moveWorkout(
+  db: Db,
+  move: { from: unknown; to: unknown },
+  ctx: OwnerContext,
+  opts: { writeOverride?: typeof setOverride } = {},
+): Promise<void> {
+  const write = opts.writeOverride ?? setOverride;
+  const { from, to } = move;
+  checkDate(from);
+  checkDate(to);
+  checkNotPast(from, ctx);
+  checkNotPast(to, ctx);
+  if (from === to) throw new ScheduleError("Choose a different day");
+  const { versions, overrides } = await getSchedule(db, ctx);
+  if (!isScheduled(from, versions, overrides)) throw new ScheduleError("The source day is not scheduled");
+  if (isScheduled(to, versions, overrides)) throw new ScheduleError("That day is already scheduled");
+  await write(db, { date: to, scheduled: true }, ctx);
+  try {
+    await write(db, { date: from, scheduled: false }, ctx);
+  } catch {
+    throw new PartialMoveError(`${to} was added, but ${from} could not be unscheduled. Both days are scheduled for now.`);
+  }
 }

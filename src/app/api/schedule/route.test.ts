@@ -49,4 +49,21 @@ describe("/api/schedule", () => {
     expect((await POST(post({}))).status).toBe(400);
     expect((await POST(post({ weekdays: [] }))).status).toBe(400);
   });
+
+  it("rejects bodies with more than one of weekdays/override/move", async () => {
+    const res = await POST(post({ weekdays: [1], override: { date: addDay(2), scheduled: true } }));
+    expect(res.status).toBe(400);
+    expect((await POST(post({ weekdays: [1], move: { from: today(), to: addDay(1) } }))).status).toBe(400);
+  });
+
+  it("move: one request adds the target and removes today", async () => {
+    await POST(post({ weekdays: [0, 1, 2, 3, 4, 5, 6] }));
+    const res = await POST(post({ move: { from: today(), to: addDay(1) } }));
+    expect(res.status).toBe(400); // tomorrow already scheduled
+    await POST(post({ override: { date: addDay(1), scheduled: false } }));
+    const ok = await POST(post({ move: { from: today(), to: addDay(1) } }));
+    expect(ok.status).toBe(200);
+    const o = (await ok.json()).overrides;
+    expect(o).toEqual(expect.arrayContaining([{ date: today(), scheduled: false }, { date: addDay(1), scheduled: true }]));
+  });
 });

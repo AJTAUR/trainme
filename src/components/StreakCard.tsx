@@ -17,6 +17,7 @@ export default function StreakCard({ streak }: { streak: StreakData }) {
       <p className="mt-2 text-center text-sm text-slate-300">
         {streak.daysSinceLastMiss === null ? "No misses yet" : `${streak.daysSinceLastMiss} days since last miss`}
       </p>
+      <p className="text-center text-xs text-slate-400">Bonus workouts: {streak.bonus}</p>
     </section>
   );
 }

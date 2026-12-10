@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createTestDb } from "@/db/testDb";
 import type { Db } from "@/db/client";
 import { scheduleOverrides, scheduleVersions, settings, users } from "@/db/schema";
-import { ScheduleError, getSchedule, removeOverride, setOverride, setWeekdays } from "./scheduleApi";
+import { PartialMoveError, ScheduleError, getSchedule, moveWorkout, removeOverride, setOverride, setWeekdays } from "./scheduleApi";
 
 let db: Db;
 const ctx = { timezone: "UTC", today: "2026-12-10" };
@@ -67,5 +67,36 @@ describe("overrides", () => {
     expect(s.timezone).toBe("UTC");
     expect(s.versions).toEqual([{ effectiveFrom: "2026-12-10", weekdays: [1] }]);
     expect(s.overrides).toEqual([{ date: "2026-12-11", scheduled: true }]);
+  });
+});
+
+describe("moveWorkout", () => {
+  beforeEach(async () => { await setWeekdays(db, [4], ctx); }); // Thursday = today (2026-12-10)
+
+  it("adds the target and removes the source", async () => {
+    await moveWorkout(db, { from: "2026-12-10", to: "2026-12-12" }, ctx);
+    const o = (await getSchedule(db, ctx)).overrides;
+    expect(o).toEqual([{ date: "2026-12-10", scheduled: false }, { date: "2026-12-12", scheduled: true }]);
+  });
+
+  it("rejects a target that is already scheduled, in the past, or equal to the source", async () => {
+    await expect(moveWorkout(db, { from: "2026-12-10", to: "2026-12-17" }, ctx)).rejects.toThrow(/already scheduled/);
+    await expect(moveWorkout(db, { from: "2026-12-10", to: "2026-12-09" }, ctx)).rejects.toThrow(/Past days/);
+    await expect(moveWorkout(db, { from: "2026-12-10", to: "2026-12-10" }, ctx)).rejects.toBeInstanceOf(ScheduleError);
+    await expect(moveWorkout(db, { from: "2026-12-11", to: "2026-12-12" }, ctx)).rejects.toThrow(/not scheduled/);
+    await expect(moveWorkout(db, { from: "2026-12-09", to: "2026-12-12" }, ctx)).rejects.toThrow(/Past days/);
+    expect(await db.select().from(scheduleOverrides)).toHaveLength(0);
+  });
+
+  it("if the second write fails the target stays scheduled and the source is untouched (no lost day)", async () => {
+    let n = 0;
+    const flaky = async (d: Db, o: { date: unknown; scheduled: unknown }, c: typeof ctx) => {
+      if (++n === 2) throw new Error("network");
+      return setOverride(d, o, c);
+    };
+    await expect(moveWorkout(db, { from: "2026-12-10", to: "2026-12-12" }, ctx, { writeOverride: flaky })).rejects.toBeInstanceOf(PartialMoveError);
+    const s = await getSchedule(db, ctx);
+    expect(s.overrides).toEqual([{ date: "2026-12-12", scheduled: true }]);
+    expect(s.versions[0].weekdays).toEqual([4]);
   });
 });

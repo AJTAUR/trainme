@@ -12,8 +12,8 @@ const STYLE: Record<CalendarMark, string> = {
 };
 
 /** Month grid (`month` = YYYY-MM). `markOf` supplies each day's marker. */
-export default function HistoryCalendar({ month, markOf, onPrev, onNext }: {
-  month: string; markOf: (date: string) => CalendarMark; onPrev: () => void; onNext: () => void;
+export default function HistoryCalendar({ month, markOf, abandonedOf, loading, onPrev, onNext }: {
+  month: string; markOf: (date: string) => CalendarMark; abandonedOf?: (date: string) => boolean; loading?: boolean; onPrev: () => void; onNext: () => void;
 }) {
   const first = `${month}-01`;
   const lead = weekdayOf(first);
@@ -32,13 +32,14 @@ export default function HistoryCalendar({ month, markOf, onPrev, onNext }: {
           if (!d) return <div key={`b${i}`} />;
           const m = markOf(d);
           return (
-            <div key={d} data-mark={m} aria-label={`${d}: ${m}`} className={`flex aspect-square items-center justify-center rounded-md ${STYLE[m]}`}>
+            <div key={d} data-mark={m} aria-label={`${d}: ${m}`} data-abandoned={abandonedOf?.(d) ? "true" : undefined} aria-busy={loading || undefined} className={`flex aspect-square items-center justify-center rounded-md ${STYLE[m]}`}>
               {Number(d.slice(8))}
+              {abandonedOf?.(d) && <span aria-hidden className="ml-0.5 text-[8px]">•</span>}
             </div>
           );
         })}
       </div>
-      <p className="mt-2 text-[11px] text-slate-400">Green completed · amber abandoned · red missed · blue planned</p>
+      <p className="mt-2 text-[11px] text-slate-400">Green completed · amber abandoned (• on a missed day) · red missed · blue planned</p>
     </section>
   );
 }

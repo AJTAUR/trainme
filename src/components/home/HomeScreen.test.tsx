@@ -6,11 +6,13 @@ const TODAY = "2026-12-10"; // Thursday (4)
 const streak = { current: 2, longest: 5, total: 9, daysSinceLastMiss: null, bonus: 0 };
 type Setup = { versions?: { effectiveFrom: string; weekdays: number[] }[]; overrides?: { date: string; scheduled: boolean }[]; sessions?: unknown[]; templates?: unknown[] };
 let calls: { url: string; init?: RequestInit }[];
+let postFails = false;
 
 function mock({ versions = [{ effectiveFrom: "2026-12-01", weekdays: [4] }], overrides = [], sessions = [], templates = [{ id: "t1", name: "A", items: [] }] }: Setup) {
   calls = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
+    if (init?.method === "POST" && postFails) return { ok: false, status: 500, json: async () => ({ error: "boom" }) } as Response;
     const body = url.startsWith("/api/schedule") ? { versions, overrides, today: TODAY, timezone: "UTC" }
       : url.startsWith("/api/streak") ? streak
       : url.startsWith("/api/sessions") ? sessions
@@ -18,7 +20,7 @@ function mock({ versions = [{ effectiveFrom: "2026-12-01", weekdays: [4] }], ove
     return { ok: true, status: 200, json: async () => body } as Response;
   }));
 }
-beforeEach(() => localStorage.clear());
+beforeEach(() => { localStorage.clear(); postFails = false; });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("HomeScreen", () => {
@@ -81,5 +83,37 @@ describe("HomeScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: /Fri 2026-12-11/ }));
     await waitFor(() => expect(calls.some((c) => c.init?.method === "POST")).toBe(true));
     expect(JSON.parse(calls.find((c) => c.init?.method === "POST")!.init!.body as string)).toEqual({ override: { date: "2026-12-11", scheduled: true } });
+  });
+
+  it("Move today's workout sends ONE move request, disables already-scheduled days", async () => {
+    mock({ versions: [{ effectiveFrom: "2026-12-01", weekdays: [4, 6] }] }); // Thu today, Sat scheduled
+    render(<HomeScreen />);
+    await screen.findByRole("link", { name: /start workout/i });
+    fireEvent.click(screen.getByRole("button", { name: /move today/i }));
+    expect((screen.getByRole("button", { name: /12-12.*already scheduled/i }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "12-11" }));
+    await waitFor(() => expect(calls.some((c) => c.init?.method === "POST")).toBe(true));
+    const posts = calls.filter((c) => c.init?.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(posts[0].init!.body as string)).toEqual({ move: { from: "2026-12-10", to: "2026-12-11" } });
+  });
+
+  it("a failed move shows the error and reloads server state", async () => {
+    mock({});
+    render(<HomeScreen />);
+    await screen.findByRole("link", { name: /start workout/i });
+    const before = calls.length;
+    postFails = true;
+    fireEvent.click(screen.getByRole("button", { name: /move today/i }));
+    fireEvent.click(screen.getByRole("button", { name: "12-11" }));
+    expect((await screen.findAllByText("boom")).length).toBeGreaterThan(0);
+    await waitFor(() => expect(calls.slice(before).some((c) => c.url.startsWith("/api/schedule") && !c.init?.method)).toBe(true));
+  });
+
+  it("last workout line uses the session's local date and the card shows bonus count", async () => {
+    mock({ sessions: [{ id: "s", status: "completed", startedAt: "2026-12-09T02:00:00.000Z", endedAt: null, pausedMs: 0, timezone: "America/New_York", durationMs: 60000, setCount: 3, exerciseNames: [] }] });
+    render(<HomeScreen />);
+    expect(await screen.findByText(/Last workout: 2026-12-08/)).toBeTruthy();
+    expect(screen.getByText(/Bonus workouts: 0/)).toBeTruthy();
   });
 });

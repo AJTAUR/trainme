@@ -1,8 +1,9 @@
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { sessionExercises, sessionSets, sessions, scheduleOverrides, scheduleVersions } from "@/db/schema";
 import type { SessionStatus, TrackingType, WeightUnit } from "@/db/schema";
 import { computeStreak, type StreakResult } from "@/lib/streak";
+import { addDays, localDate } from "@/lib/schedule";
 import type { OwnerContext } from "./ownerContext";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -111,4 +112,22 @@ export async function deleteSession(db: Db, id: string): Promise<boolean> {
   if (!UUID_RE.test(id)) return false;
   const deleted = await db.delete(sessions).where(eq(sessions.id, id)).returning({ id: sessions.id });
   return deleted.length > 0;
+}
+
+export async function getMonthCalendar(db: Db, month: string): Promise<{ completed: string[]; abandoned: string[] }> {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error("month must be YYYY-MM");
+  const first = `${month}-01`;
+  // Window wide enough for any timezone offset; the local date decides membership.
+  const from = new Date(`${addDays(first, -2)}T00:00:00Z`);
+  const to = new Date(`${addDays(first, 34)}T00:00:00Z`);
+  const rows = await db.select().from(sessions).where(and(gte(sessions.startedAt, from), lt(sessions.startedAt, to)));
+  const completed = new Set<string>();
+  const abandoned = new Set<string>();
+  for (const r of rows) {
+    const d = localDate(r.startedAt.toISOString(), r.timezone);
+    if (!d.startsWith(month)) continue;
+    if (r.status === "completed") completed.add(d);
+    else if (r.status === "abandoned") abandoned.add(d);
+  }
+  return { completed: [...completed].sort(), abandoned: [...abandoned].sort() };
 }

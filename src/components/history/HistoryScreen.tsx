@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import HistoryCalendar, { type CalendarMark } from "@/components/HistoryCalendar";
 import { addDays, isScheduled, localDate, type Override, type ScheduleVersion } from "@/lib/schedule";
-import { abandonedDates, completedDates } from "@/lib/home/dayState";
 import { formatDuration } from "@/lib/timer";
 
 type Schedule = { versions: ScheduleVersion[]; overrides: Override[]; today: string; timezone: string };
@@ -34,6 +33,8 @@ export default function HistoryScreen() {
   const [more, setMore] = useState(false);
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [month, setMonth] = useState<string | null>(null);
+  const [cal, setCal] = useState<{ month: string; completed: Set<string>; abandoned: Set<string> } | null>(null);
+  const [calVersion, setCalVersion] = useState(0);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,6 +61,18 @@ export default function HistoryScreen() {
     })();
   }, [load]);
 
+  useEffect(() => {
+    if (!month) return;
+    let alive = true;
+    void fetch(`/api/sessions/calendar?month=${month}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("calendar"))))
+      .then((c: { completed: string[]; abandoned: string[] }) => {
+        if (alive) setCal({ month, completed: new Set(c.completed), abandoned: new Set(c.abandoned) });
+      })
+      .catch(() => { /* leave the month unmarked rather than guess */ });
+    return () => { alive = false; };
+  }, [month, calVersion]);
+
   const open = async (id: string) => {
     const res = await fetch(`/api/sessions/${id}`);
     if (res.ok) setDetail((await res.json()) as Detail);
@@ -69,25 +82,28 @@ export default function HistoryScreen() {
     const res = await fetch(`/api/sessions/${id}`, { method: "DELETE" });
     if (!res.ok) { setError("Could not delete"); return; }
     setDetail(null);
+    setCalVersion((v) => v + 1);
     await load(0);
   };
 
   if (error && !rows) return <p role="alert" className="text-red-400">{error}</p>;
   if (!rows) return <p className="text-slate-400">Loading…</p>;
 
-  const done = completedDates(rows);
-  const aband = abandonedDates(rows);
+  // Month data comes from the server; until it has loaded no past day is judged (never a false "missed").
+  const loaded = cal !== null && cal.month === month;
   const markOf = (d: string): CalendarMark => {
-    if (done.has(d)) return "completed";
-    if (aband.has(d)) return "abandoned";
-    if (!schedule || !isScheduled(d, schedule.versions, schedule.overrides)) return "none";
-    return d < schedule.today ? "missed" : "scheduled";
+    const sched = !!schedule && isScheduled(d, schedule.versions, schedule.overrides);
+    if (loaded && cal.completed.has(d)) return "completed";
+    if (!schedule || !sched) return loaded && cal.abandoned.has(d) ? "abandoned" : "none";
+    if (d >= schedule.today) return "scheduled";
+    return loaded ? "missed" : "none";
   };
+  const abandonedOf = (d: string) => loaded && cal.abandoned.has(d) && markOf(d) === "missed";
   const shift = (n: number) => setMonth((m) => (m ? addDays(`${m}-01`, n > 0 ? 32 : -1).slice(0, 7) : m));
 
   return (
     <div className="space-y-4">
-      {month && <HistoryCalendar month={month} markOf={markOf} onPrev={() => shift(-1)} onNext={() => shift(1)} />}
+      {month && <HistoryCalendar month={month} markOf={markOf} abandonedOf={abandonedOf} loading={!loaded} onPrev={() => shift(-1)} onNext={() => shift(1)} />}
       {error && <p role="alert" className="text-red-400">{error}</p>}
       {rows.length === 0 && <p className="text-slate-400">No workouts yet.</p>}
       <ul className="space-y-2">
