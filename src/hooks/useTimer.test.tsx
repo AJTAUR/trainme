@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { useTimer, useWorkoutClock } from "./useTimer";
+import { useTimer, useWorkoutClock, useWakeLock } from "./useTimer";
+import * as wl from "@/lib/wakeLock";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -66,5 +67,84 @@ describe("useWorkoutClock", () => {
     act(() => { vi.advanceTimersByTime(5_000); });
     expect(result.current).toBe(before);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("fresh clock on input change", () => {
+  it("a NEW timer after done renders the correct remaining on the very first render", () => {
+    const { result, rerender } = renderHook(({ t }) => useTimer(t), { initialProps: { t: { endsAt: 60_000 } as { endsAt: number } | null } });
+    act(() => { vi.advanceTimersByTime(61_000); });
+    expect(result.current.done).toBe(true);
+    vi.setSystemTime(300_000); // time passes with no ticking
+    const seen: number[] = [];
+    rerender({ t: { endsAt: 360_000 } });
+    seen.push(result.current.remainingMs);
+    expect(seen[0]).toBe(60_000);
+    expect(result.current.done).toBe(false);
+  });
+
+  it("useWorkoutClock never drops on resume", () => {
+    const { result, rerender } = renderHook(({ p, paused }) => useWorkoutClock(0, p, paused), { initialProps: { p: 0, paused: false } });
+    act(() => { vi.advanceTimersByTime(100_000); });
+    rerender({ p: 0, paused: true });
+    const before = result.current;
+    expect(before).toBe(100_000);
+    vi.setSystemTime(160_000); // 60s paused, no ticking
+    rerender({ p: 60_000, paused: false });
+    expect(result.current).toBeGreaterThanOrEqual(before);
+    expect(result.current).toBe(100_000);
+  });
+});
+
+describe("useWakeLock", () => {
+  type H = Awaited<ReturnType<typeof wl.acquireWakeLock>>;
+  function fakeHandle(init: { held: boolean; method: "api" | "video" | "none" }) {
+    let cb: ((s: wl.WakeLockState) => void) | null = null;
+    const h = { ...init, acquiring: false, release: vi.fn(), onChange: vi.fn((c) => { cb = c; return () => { cb = null; }; }) };
+    return { h: h as unknown as H, emit: (s: wl.WakeLockState) => cb?.(s), raw: h };
+  }
+  const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); };
+
+  it("no warning when held; releases on unmount", async () => {
+    const f = fakeHandle({ held: true, method: "api" });
+    vi.spyOn(wl, "acquireWakeLock").mockResolvedValue(f.h);
+    const { result, unmount } = renderHook(() => useWakeLock(true));
+    await flush();
+    expect(result.current).toEqual({ held: true, method: "api", warning: null });
+    unmount();
+    expect(f.raw.release).toHaveBeenCalled();
+  });
+
+  it("warns only when both methods failed", async () => {
+    const f = fakeHandle({ held: false, method: "none" });
+    vi.spyOn(wl, "acquireWakeLock").mockResolvedValue(f.h);
+    const { result } = renderHook(() => useWakeLock(true));
+    expect(result.current.warning).toBeNull(); // before any attempt completes
+    await flush();
+    expect(result.current.warning).toBe("Screen may lock during your workout");
+  });
+
+  it("no warning while re-acquiring", async () => {
+    const f = fakeHandle({ held: true, method: "api" });
+    vi.spyOn(wl, "acquireWakeLock").mockResolvedValue(f.h);
+    const { result } = renderHook(() => useWakeLock(true));
+    await flush();
+    act(() => f.emit({ held: false, method: "none", acquiring: true }));
+    expect(result.current.warning).toBeNull();
+    act(() => f.emit({ held: true, method: "api", acquiring: false }));
+    expect(result.current.held).toBe(true);
+  });
+
+  it("toggling active off releases; inactive does not acquire", async () => {
+    const f = fakeHandle({ held: true, method: "api" });
+    const spy = vi.spyOn(wl, "acquireWakeLock").mockResolvedValue(f.h);
+    const { result, rerender } = renderHook(({ a }) => useWakeLock(a), { initialProps: { a: false } });
+    expect(spy).not.toHaveBeenCalled();
+    rerender({ a: true });
+    await flush();
+    expect(result.current.held).toBe(true);
+    rerender({ a: false });
+    expect(f.raw.release).toHaveBeenCalled();
+    expect(result.current).toEqual({ held: false, method: "none", warning: null });
   });
 });

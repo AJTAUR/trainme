@@ -1,8 +1,9 @@
 export type WakeLockMethod = "api" | "video" | "none";
-export type WakeLockState = { held: boolean; method: WakeLockMethod };
+export type WakeLockState = { held: boolean; method: WakeLockMethod; acquiring: boolean };
 export type WakeLockHandle = {
   readonly held: boolean;
   readonly method: WakeLockMethod;
+  readonly acquiring: boolean;
   onChange(cb: (s: WakeLockState) => void): () => void;
   release(): void;
 };
@@ -17,14 +18,15 @@ type Sentinel = EventTarget & { release(): Promise<void> };
  * video fallback's play() is allowed on iOS. Re-acquires on visibilitychange visible.
  */
 export async function acquireWakeLock(): Promise<WakeLockHandle> {
-  let state: WakeLockState = { held: false, method: "none" };
+  let state: WakeLockState = { held: false, method: "none", acquiring: true };
+  let inflight: Promise<void> | null = null;
   let sentinel: Sentinel | null = null;
   let video: HTMLVideoElement | null = null;
   let disposed = false;
   const listeners = new Set<(s: WakeLockState) => void>();
 
   const set = (next: WakeLockState) => {
-    if (next.held === state.held && next.method === state.method) return;
+    if (next.held === state.held && next.method === state.method && next.acquiring === state.acquiring) return;
     state = next;
     listeners.forEach((cb) => cb(state));
   };
@@ -42,11 +44,15 @@ export async function acquireWakeLock(): Promise<WakeLockHandle> {
     try {
       const s = (await wl.request("screen")) as unknown as Sentinel;
       if (disposed) { void s.release().catch(() => {}); return false; }
+      if (sentinel) void sentinel.release().catch(() => {});
       sentinel = s;
       s.addEventListener("release", () => {
         if (sentinel === s) {
           sentinel = null;
-          if (state.method === "api") set({ held: false, method: "none" });
+          if (state.method === "api") {
+            if (document.visibilityState === "hidden") set({ held: false, method: "none", acquiring: true });
+            else void acquire();
+          }
         }
       });
       return true;
@@ -57,7 +63,7 @@ export async function acquireWakeLock(): Promise<WakeLockHandle> {
 
   async function tryVideo(): Promise<boolean> {
     if (typeof document === "undefined") return false;
-    if (video) return true;
+    removeVideo();
     const v = document.createElement("video");
     v.setAttribute("muted", "");
     v.muted = true;
@@ -81,16 +87,23 @@ export async function acquireWakeLock(): Promise<WakeLockHandle> {
     }
   }
 
-  async function acquire() {
+  async function run() {
     if (disposed) return;
-    if (await tryApi()) { removeVideo(); set({ held: true, method: "api" }); return; }
-    if (disposed) return;
-    if (await tryVideo()) { set({ held: true, method: "video" }); return; }
-    set({ held: false, method: "none" });
+    set({ ...state, acquiring: true });
+    let next: WakeLockState = { held: false, method: "none", acquiring: false };
+    if (await tryApi()) { removeVideo(); next = { held: true, method: "api", acquiring: false }; }
+    else if (!disposed && (await tryVideo())) next = { held: true, method: "video", acquiring: false };
+    if (!disposed) set(next);
+  }
+
+  /** Single in-flight acquire; concurrent callers join it. */
+  function acquire(): Promise<void> {
+    if (!inflight) inflight = run().finally(() => { inflight = null; });
+    return inflight;
   }
 
   const onVisibility = () => {
-    if (disposed || document.visibilityState !== "visible") return;
+    if (disposed || document.visibilityState !== "visible" || inflight) return;
     // API locks are released when hidden; video may be paused by the OS.
     if (state.method === "api" && sentinel) return;
     if (state.method === "video" && video) {
@@ -106,6 +119,7 @@ export async function acquireWakeLock(): Promise<WakeLockHandle> {
   return {
     get held() { return state.held; },
     get method() { return state.method; },
+    get acquiring() { return state.acquiring; },
     onChange(cb) {
       listeners.add(cb);
       return () => { listeners.delete(cb); };

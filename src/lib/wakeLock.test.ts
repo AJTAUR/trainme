@@ -105,4 +105,39 @@ describe("acquireWakeLock", () => {
     await flush();
     expect(request).toHaveBeenCalledTimes(1);
   });
+
+  it("two rapid visibility toggles leave exactly one outstanding sentinel", async () => {
+    const s1 = makeSentinel();
+    const sentinels = [s1, makeSentinel(), makeSentinel()];
+    let resolveSecond: (s: Sentinel) => void = () => {};
+    const request = vi.fn()
+      .mockResolvedValueOnce(sentinels[0])
+      .mockImplementationOnce(() => new Promise<Sentinel>((r) => { resolveSecond = r; }))
+      .mockResolvedValue(sentinels[2]);
+    setWakeLock(request);
+    const h = await acquireWakeLock();
+    setVisibility("hidden");
+    await s1.release();
+    setVisibility("visible"); // starts re-acquire (pending)
+    setVisibility("hidden");
+    setVisibility("visible"); // must join/skip, not start another
+    expect(request).toHaveBeenCalledTimes(2);
+    resolveSecond(sentinels[1]);
+    await flush();
+    expect(request).toHaveBeenCalledTimes(2);
+    h.release();
+    expect(sentinels[1].release).toHaveBeenCalled();
+  });
+
+  it("two rapid acquires create at most one video element", async () => {
+    setWakeLock(undefined);
+    const h = await acquireWakeLock();
+    setVisibility("hidden");
+    setVisibility("visible");
+    setVisibility("visible");
+    await flush();
+    expect(document.querySelectorAll("video").length).toBe(1);
+    h.release();
+    expect(document.querySelectorAll("video").length).toBe(0);
+  });
 });

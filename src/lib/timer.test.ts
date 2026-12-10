@@ -65,3 +65,13 @@ describe("formatRemaining", () => {
     [-1, "0:00"],
   ])("%i -> %s", (ms, out) => expect(formatRemaining(ms)).toBe(out));
 });
+
+describe("non-finite input", () => {
+  it("treated as 0", () => {
+    expect(formatDuration(NaN)).toBe("0:00");
+    expect(formatRemaining(NaN)).toBe("0:00");
+    expect(formatDuration(Infinity)).toBe("0:00");
+    expect(remainingMs({ endsAt: NaN }, 0)).toBe(0);
+    expect(elapsedMs(NaN, 0, 5)).toBe(0);
+  });
+});
