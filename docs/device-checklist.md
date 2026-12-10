@@ -34,7 +34,13 @@ they double as real use.
 | 21 | Credits | Settings, Credits. | Shows the free-exercise-db credit (public domain, Unlicense) and the pinned commit SHA that matches `exercise-db.lock.json`. | |
 | 22 | Keypads and no zoom | In a workout tap a reps field, then a weight field. In a template tap the Weight field and Workout name. | Numeric keypad for reps; decimal keypad for weight. The page does not zoom in when a field is focused and does not stay zoomed after. | |
 | 23 | Safe areas | Open Home, Workout (with the bottom Finish bar) and Templates. Rotate is not needed. | Bottom tab bar and Finish bar sit above the home indicator bar, not behind it. Top content clears the status bar and Dynamic Island. Every button is easy to tap with the thumb. | |
-| 24 | Rest timer (bonus) | Settings, turn on automatic rest. Log a set. | Rest countdown appears and beeps at 0 when the app is open. | |
+| 24 | Rest timer (bonus) | Settings, turn on automatic rest. Log a set. | Rest countdown appears just above the Finish bar (not overlapping it) and beeps at 0 when the app is open. | |
+| 25 | Offline reopen | Open the app once with signal (Home and Workout) so it saves its offline copy. Start a workout, log a set. Turn on Airplane Mode. Force-quit the app (swipe it away), reopen from the icon. | Airplane Mode: force-quit the app, reopen from the icon: it opens to the workout and you can finish. Log another set and tap Finish. After Airplane Mode is off, History shows the workout once. Also with no workout running: Workout tab still lists your workouts ("saved on this phone earlier") and Start works. | |
+| 26 | Home shows "syncing" and refreshes after Finish | Airplane Mode on, finish a workout, go to Home. Turn Airplane Mode off and stay on Home. | While offline the Today card shows "Workout saved on this phone, syncing…". Within about 30 s of reconnecting the chip disappears and Today shows "Workout done" with the streak updated, without reloading. | |
+| 27 | Light Mode readable | iPhone Settings, Display and Brightness, Appearance: **Light**. Open Library, type in the search field, tap a muscle chip. Open a workout's Swap and a template's Add exercise. Open Settings (selects). | Everything stays dark and readable: typed text, placeholder, chips (selected chip is white with dark text), cards, selects and the keyboard. Switch Appearance back afterwards. | |
+| 28 | Push cancelled on Finish | Turn on alerts. Start a 60 s timed set, then within a few seconds tap Finish (or Discard) and confirm. Lock the phone and wait 90 s. | No "Time's up" notification arrives for that set. | |
+| 29 | Swap changes tracking type | In a workout tap Swap on a timed exercise (e.g. Plank). Check "Track as" shows Timed; tap Weighted; pick a lift. | The new card shows reps and weight fields (10 reps, 0 weight) instead of a countdown. Do the same from a lift to Timed: the card shows a 30 s countdown. | |
+| 30 | "Also change this exercise in my saved workout" | Swap an exercise with the checkbox **off**, finish; open the template: unchanged. Next workout, swap with the checkbox **on**. | With it off the saved workout is untouched. With it on, "Saved workout updated." appears and the template now has the new exercise in the same place, the other exercises unchanged. With no signal it shows an error but the swap in the workout still happens. | |
 
 ## Known limits (not bugs)
 
@@ -47,4 +53,10 @@ they double as real use.
   may release the screen wake lock sooner. If the screen locks in Low Power
   Mode, turn that mode off for workouts.
 - Alerts only work for the app installed on the Home Screen, not in a Safari tab.
+- **The silent (ring/silent) switch mutes Web Audio.** With the switch on silent the
+  in-app beeps (timed set, rest timer) make no sound; the lock-screen notification
+  follows your notification settings instead.
+- **Offline start needs one online visit first.** The offline copy of the app is
+  saved the first time it is opened with signal (and refreshed on each later visit);
+  Library, History and Settings need a connection.
 - Alert timing depends on Apple's push service; a delay of a few seconds is normal.

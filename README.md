@@ -30,13 +30,19 @@ export TRAINME_PGLITE_DIR=$PWD/.local-db      # any folder; created on first use
 export SESSION_SECRET=$(openssl rand -base64 48)
 export OWNER_EMAIL=dev@example.com
 DEV_SEED_PASSWORD='a-throwaway-pass' npm run seed:dev-user   # creates the local login
-npm run import:exercises                                     # optional, needs internet
+npm run import:exercises -- --local                          # optional, needs internet
 npm run dev                                                  # http://localhost:3000
 ```
 
 Run `seed:dev-user` and `import:exercises` while the dev server is stopped (the database
 folder is used by one process at a time). `seed:dev-user` refuses to run unless the PGlite
 driver is selected. `npm run e2e` seeds its own temporary database.
+
+**Warning:** these `export`s stay in this terminal. Never run the production setup
+(`db:migrate`, `seed:user`, `import:exercises` for Neon, see `docs/deploy.md` section 7)
+from it: open a fresh terminal, where `TRAINME_DB_DRIVER` must not be set. `seed:user` and
+`import:exercises` refuse to run while `TRAINME_DB_DRIVER=pglite` is set unless you pass
+`--local` (as above), and they print the database they are about to write.
 
 ## Scripts
 
@@ -46,10 +52,10 @@ driver is selected. `npm run e2e` seeds its own temporary database.
 | `npm test` | Unit tests (Vitest) |
 | `npm run e2e` | Playwright smoke test on a mobile viewport against `next dev` + PGlite (not part of `npm test`; needs a Chromium, see `playwright.config.ts`) |
 | `npm run lint` | ESLint |
-| `npm run db:generate` / `db:migrate` | Create / apply database migrations (`db:migrate` needs `DATABASE_URL`) |
+| `npm run db:generate` / `db:migrate` | Create / apply database migrations (`db:migrate` needs `DATABASE_URL`, read from `.env.local`) |
 | `npm run seed:user` | Set the owner password at an interactive prompt (production database) |
 | `npm run seed:dev-user` | Local PGlite login from `DEV_SEED_PASSWORD` (dev only) |
-| `npm run import:exercises` | Load the exercise library at the pinned commit |
+| `npm run import:exercises` | Load the exercise library at the pinned commit (`-- --local` for the PGlite dev database) |
 | `npm run push:keys` | Print a new VAPID key pair for push alerts |
 
 ## Deploying and phone testing

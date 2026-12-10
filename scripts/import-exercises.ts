@@ -60,11 +60,16 @@ export async function fetchExercises(sha: string): Promise<SourceExercise[]> {
 }
 
 async function main() {
+  const dry = process.argv.includes("--dry");
+  if (!dry) {
+    const { requireDbTarget } = await import("./dbTarget");
+    requireDbTarget(); // refuses the local PGlite driver unless --local; prints the target host
+  }
   const { readFileSync } = await import("node:fs");
   const lock = JSON.parse(readFileSync(new URL("../exercise-db.lock.json", import.meta.url), "utf8")) as { sha: string };
   if (!/^[0-9a-f]{40}$/.test(lock.sha)) throw new Error("exercise-db.lock.json sha must be a 40-hex commit");
   const exercises = await fetchExercises(lock.sha);
-  if (process.argv.includes("--dry")) {
+  if (dry) {
     console.log(`dry run: fetched ${exercises.length} exercises at ${lock.sha}; no DB writes`);
     return;
   }

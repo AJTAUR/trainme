@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../src/db/client";
 import { users } from "../src/db/schema";
 import { hashPassword } from "../src/lib/auth";
+import { requireDbTarget } from "./dbTarget";
 
 const MIN_LEN = 10;
 
@@ -21,6 +22,7 @@ function promptHidden(question: string): Promise<string> {
 }
 
 async function main() {
+  requireDbTarget(); // refuses the local PGlite driver unless --local; prints the target host
   if (!process.stdin.isTTY) throw new Error("Run this in an interactive terminal (password is prompted, never read from args/env).");
   const email = (process.env.OWNER_EMAIL || "ajinkyadhopaokar@gmail.com").trim().toLowerCase();
   console.log(`Setting password for owner: ${email}`);

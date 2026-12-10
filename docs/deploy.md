@@ -21,7 +21,7 @@ and into your own terminal.
 | Neon account (neon.tech) | The database where workouts are saved | Free plan |
 | Upstash account (upstash.com) | Sends the "Time's up" alert at the exact second, even when the phone is locked | Free plan |
 | Your iPhone (Safari) | To install and use the app | n/a |
-| Your own computer with a terminal, Node.js 20+ and this repository downloaded | To run a few one-time setup commands | n/a |
+| Your own computer with a terminal, Node 22 LTS or newer and this repository downloaded | To run a few one-time setup commands | n/a |
 
 On your computer, in the project folder, run `npm install` once.
 
@@ -57,7 +57,9 @@ In a terminal run:
 openssl rand -base64 48
 ```
 
-Copy the long line it prints. That is your `SESSION_SECRET`. If you ever change
+Copy the long line it prints (64 characters). That is your `SESSION_SECRET`.
+The app refuses to start with anything shorter than 40 characters or with the
+placeholder text from `.env.example`, so paste the real value. If you ever change
 it, you will simply be logged out everywhere and need to sign in again.
 
 ### 4b. Push alert keys (VAPID)
@@ -117,7 +119,7 @@ if something goes wrong. It is not secret.
 | `QSTASH_TOKEN` | Upstash QStash page (4c) | Yes |
 | `QSTASH_CURRENT_SIGNING_KEY` | Upstash QStash page (4c) | Yes |
 | `QSTASH_NEXT_SIGNING_KEY` | Upstash QStash page (4c) | Yes |
-| `APP_BASE_URL` | Your final `https://...vercel.app` address, no slash at the end (section 8) | No |
+| `APP_BASE_URL` | Your **production domain** from Vercel, Settings, Domains (for example `https://trainme.vercel.app`), no slash at the end (section 8) | No |
 
 In Vercel, add each for **Production** (tick Preview too if you use previews).
 Do not add `TRAINME_DB_DRIVER` or `TRAINME_PGLITE_DIR`; those are only for
@@ -128,10 +130,32 @@ local testing and the app refuses to use them on Vercel.
 These run once, from the project folder, on your own computer. They connect to
 Neon using the `DATABASE_URL` you copied.
 
+**Open a fresh terminal window first.** If this terminal was ever used for local
+development (README, "Local development"), it may still have
+`TRAINME_DB_DRIVER=pglite` set, which points the scripts at a throwaway database
+on your computer instead of Neon. `TRAINME_DB_DRIVER` must not be set here. The
+scripts refuse to run when it is (unless you add `--local` on purpose), and before
+writing anything they print the database host they are about to change, for
+example `Target: database host ep-cool-name-123456.us-east-2.aws.neon.tech`.
+Check that it is your Neon host. (Only the host is printed, never the password.)
+
+**Put the connection string in `.env.local`.** In the project folder create a file
+named `.env.local` with this one line (paste your Neon string, keep the quotes):
+
+```
+DATABASE_URL='paste-your-neon-string-here'
+```
+
+`.env.local` is git-ignored, so it is never uploaded. `db:migrate`, `seed:user` and
+`import:exercises` all read it (for `db:migrate` the npm script loads it, because
+drizzle-kit does not read `.env.local` on its own). Avoid typing the string in front
+of a command instead (`DATABASE_URL='...' npm run ...`): that works, but it leaves
+the database password in your shell history.
+
 **Create the tables:**
 
 ```
-DATABASE_URL='paste-your-neon-string-here' npm run db:migrate
+npm run db:migrate
 ```
 
 **Create your login.** This command asks you to type a password. It must be run
@@ -139,44 +163,50 @@ in a real terminal window (it refuses to run inside scripts or pipes on purpose,
 so a password can never be left in a file or in your shell history):
 
 ```
-DATABASE_URL='paste-your-neon-string-here' OWNER_EMAIL=ajinkyadhopaokar@gmail.com npm run seed:user
+OWNER_EMAIL=ajinkyadhopaokar@gmail.com npm run seed:user
 ```
 
 Type your new password (at least 10 characters) twice. Nothing is shown while
 you type; that is normal. The password is stored only as a scrambled hash.
 Run the same command again any time to change the password.
 
-**Load the exercise library** (about 870 exercises; needs internet):
+**Load the exercise library** (about 880 exercises, 873 with pictures; needs internet):
 
 ```
-DATABASE_URL='paste-your-neon-string-here' npm run import:exercises
+npm run import:exercises
 ```
 
-(Alternative: put the same `KEY=value` lines in a file named `.env.local` in the
-project folder, and then you can leave out the `DATABASE_URL=...` prefix. That
-file is git-ignored. `db:migrate` does not read `.env.local`, so keep using the
-prefix for that one.)
+When you are done you may delete `.env.local`, or keep it for later migrations
+(section 11). Either way it stays on your computer only.
 
 ## 8. Set APP_BASE_URL, then redeploy
 
-1. In Vercel, open your project. The top of the page shows your address, like
-   `https://trainme-abc123.vercel.app`. Copy it exactly.
+1. In Vercel, open your project, then **Settings**, then **Domains**. Copy the
+   address listed there: your **production domain**, for example
+   `https://trainme.vercel.app` (a short name without a random part).
+   **Do not** copy an address from a deployment's page (such as
+   `https://trainme-abc123-yourname.vercel.app`, with a random hash in it): those
+   belong to one single deployment, and by default Vercel puts them behind
+   Deployment Protection (a Vercel login). The alert timer (QStash) cannot log in,
+   gets "401 Unauthorized", and alerts silently never arrive.
 2. Go to **Settings**, then **Environment Variables**, and set `APP_BASE_URL` to
-   that address. It must start with `https://` and have **no slash at the end**,
-   and must match exactly. (The alert timer proves its messages are genuine by
-   checking this address, so a typo means alerts silently fail.)
+   that production domain. It must start with `https://` and have **no slash at
+   the end**, and must match exactly. (The alert timer proves its messages are
+   genuine by checking this address, so a typo means alerts silently fail.)
 3. Go to **Deployments**, click the three dots on the newest one, choose
    **Redeploy**. Wait for it to finish.
 
 ## 9. Check it on your computer's browser
 
-Open your address. You should see the login screen. Sign in with your email and
+Open your production domain (the address from Settings, Domains). You should see the login screen. Sign in with your email and
 the password from step 7. The first time, Home asks you to choose your workout
 days. Open **Library** and confirm you see exercises with pictures.
 
 ## 10. Put it on your iPhone
 
-1. Open **Safari** (it must be Safari) and go to your address.
+1. Open **Safari** (it must be Safari) and go to your **production domain** (the
+   same address as `APP_BASE_URL`, from Settings, Domains; not a deployment URL
+   with a random hash, which would change with every deploy).
 2. Sign in.
 3. Tap the **Share** button (square with an arrow), scroll down, tap
    **Add to Home Screen**, then **Add**.
@@ -193,7 +223,8 @@ days. Open **Library** and confirm you see exercises with pictures.
 
 Each time new code is merged into `main`, Vercel builds and publishes it
 automatically within a few minutes. If a change adds database tables, run
-`DATABASE_URL='...' npm run db:migrate` on your computer **before** or right
+`npm run db:migrate` (with `DATABASE_URL` in `.env.local`, in a fresh terminal,
+see section 7) on your computer **before** or right
 after merging (it is safe to run again; it only applies what is new). To get the
 new version on the phone, close the app fully (swipe it away) and reopen it.
 
@@ -214,7 +245,15 @@ own short history, but your own export is the real safety net.
 - **Pages show an error right after deploying:** the tables are probably missing.
   Run `db:migrate` (step 7).
 - **Library is empty:** run `import:exercises` (step 7).
-- **No alerts arrive:** check `APP_BASE_URL` matches your address exactly with
+- **A script says "TRAINME_DB_DRIVER=pglite is set in this terminal":** you are in
+  a terminal used for local development. Open a fresh terminal window and run the
+  command again there.
+- **"SESSION_SECRET must be a random string of at least 40 characters":** the
+  value in Vercel is missing, too short, or still the example text. Paste the
+  output of `openssl rand -base64 48`, then redeploy.
+- **Alerts never arrive:** `APP_BASE_URL` must be the production domain from
+  Settings, Domains (not a deployment URL with a random hash, which answers
+  QStash with "401" because of Deployment Protection). Check it matches exactly with
   no trailing slash, all three QStash values are set, then redeploy. On the
   phone, Settings, Turn on alerts again. Also check iPhone Settings,
   Notifications, TrainMe is allowed, and that a Focus mode is not hiding it.
