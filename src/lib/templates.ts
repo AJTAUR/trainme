@@ -152,12 +152,15 @@ export async function deleteTemplate(db: Db, id: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** Converts template weights only; session history is never touched. */
-export async function convertTemplatesUnit(db: Db, to: Unit): Promise<void> {
+/** Converts template weights only; session history is never touched. Returns how many templates changed. */
+export async function convertTemplatesUnit(db: Db, to: Unit): Promise<number> {
   const rows = await db.select().from(workoutTemplateItems);
+  const changed = new Set<string>();
   for (const r of rows) {
     if (r.unit === to) continue;
     const targetWeight = r.targetWeight === null ? null : convertWeight(r.targetWeight, r.unit, to);
     await db.update(workoutTemplateItems).set({ targetWeight, unit: to }).where(eq(workoutTemplateItems.id, r.id));
+    changed.add(r.templateId);
   }
+  return changed.size;
 }
