@@ -1,0 +1,50 @@
+# Real iPhone checklist (iOS 27.2.1, Home Screen web app)
+
+Run this on the owner's iPhone after deploying (see `docs/deploy.md`). Everything
+here is something a computer test cannot prove. Install first (Share, Add to Home
+Screen), then run every check **from the Home Screen icon** unless it says Safari.
+Leave the Result column empty until the check is done; write Pass, Fail, or
+notes (and the date).
+
+Tip: do the long ones (screen lock, notifications) on a normal workout day so
+they double as real use.
+
+| # | Check | How to test | Expected | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Install and standalone look | Safari, open the site, Share, Add to Home Screen. Open from the new icon. | Icon shows the TrainMe image and name. App opens full screen, no Safari address bar, status bar readable. | |
+| 2 | Login persistence | Sign in. Swipe the app away, wait 1 minute, reopen. Repeat the next day. | Still signed in (session lasts 30 days). | |
+| 3 | Library images load | In Safari, open one exercise image URL (Library, open an exercise, long-press its picture, Open Image, or copy the address; it is a `raw.githubusercontent.com/yuhonas/free-exercise-db/<sha>/...` link with the pinned commit). Then open Library in the app. | Image opens in Safari. Library cards show two-photo crossfade, no broken-image icons. | |
+| 4 | No auto-lock for 5 minutes (wake lock) | Settings, Display and Brightness, Auto-Lock set to 30 seconds (temporary). Start a workout from the Workout tab. Do not touch the phone for 5 minutes. | Screen stays on the whole time. Repeat once with Low Power Mode **on** (Control Centre or Settings, Battery). Note whether it still stays on; if it does not, see Known limits. Set Auto-Lock back afterwards. | |
+| 5 | Muted-video fallback | If check 4 failed on only one of the two Low Power Mode states, note which. | Screen stays on in the failing state because of the hidden muted video fallback, or the failure is written down here. | |
+| 6 | Lock and unlock mid-workout | Start a workout, log one set. Press the side button to lock. Wait 2 minutes, unlock, open the app. | Workout clock shows about 2 minutes more than before (not reset, not frozen). The logged set is still there. | |
+| 7 | Timed-set countdown across a lock | Start a timed set (e.g. 60 s). After 10 s lock the phone for 20 s, then unlock. | Countdown shows about 30 s left (not 50 s, not restarted). | |
+| 8 | Timed alert on lock screen | Settings, Turn on alerts (allow). Start a 30 s timed set, then lock the phone. | A "Time's up" notification appears on the lock screen at about 30 s with sound. | |
+| 9 | No double alert with app open | Start a 20 s timed set and keep the app open and visible. | One in-app beep at 0. No lock-screen notification on top of it (or at most the app being visible suppresses it). Note exactly what happens. | |
+| 10 | +15s / -15s then lock | Start a 60 s timed set. Tap +15s, then -15s -15s. Lock. | Alert arrives once, at the adjusted end time (not at the original one). | |
+| 11 | Pause / resume then lock | Start a 60 s timed set, pause at 40 s left, wait 20 s, resume, then lock. | Alert arrives once, about 40 s after resume, not 20 s after the original start. | |
+| 12 | Offline logging then reconnect | Start a workout. Turn on Airplane Mode. Log 3 sets, change a weight, finish. Turn Airplane Mode off and wait about 30 s. | While offline the sync chip shows sets are waiting. After reconnecting the chip shows everything is synced. History shows the session once, with exactly the sets logged, no duplicates. | |
+| 13 | Kill the app mid-workout | Start a workout, log 2 sets. Swipe the app away in the app switcher. Reopen from the icon. | Workout resumes with the same clock continuing and the 2 sets still logged. | |
+| 14 | Swap after sets are done | In a workout, finish 2 sets of an exercise, then swap it for another. Finish the workout. Open it in History. | History keeps both: the original ("X, 2 sets done") and the replacement with its sets. | |
+| 15 | Units lb to kg | Make a template with a 20 lb exercise. Log a set at 20 lb and finish. Settings, Units, switch to kg. Read the warning, confirm. | Warning explains rounding before switching. Template now shows 10 kg. The earlier logged set in History still shows 20 lb. | |
+| 16 | Streak: move today's workout | On Home, on a scheduled day tap Move today's workout and pick a later day. | Today no longer needs a workout; the later day is scheduled. Streak not broken. | |
+| 17 | Streak: missed day | (Understand only, do not test deliberately.) A scheduled day that ends with no finished workout resets Current to 0. Rest days never matter. | You can explain this in your own words after reading Home. Optional: confirm after a real missed day. | |
+| 18 | Streak: bonus workout | On a rest day tap Train anyway (bonus). Finish a workout. | Streak Current does not change; "Bonus workouts" goes up by 1. | |
+| 19 | Export | Settings, Your data, Export my data. | A JSON file downloads (see it in Files or the share sheet). Open it: it has workouts and history and contains no password hash (search for "hash" and "password"). | |
+| 20 | Timezone and late workouts | Settings shows your correct Time zone. Do a workout that starts at 9 pm local time. | In History and the Home calendar it counts for that same calendar day (not the next day). | |
+| 21 | Credits | Settings, Credits. | Shows the free-exercise-db credit (public domain, Unlicense) and the pinned commit SHA that matches `exercise-db.lock.json`. | |
+| 22 | Keypads and no zoom | In a workout tap a reps field, then a weight field. In a template tap the Weight field and Workout name. | Numeric keypad for reps; decimal keypad for weight. The page does not zoom in when a field is focused and does not stay zoomed after. | |
+| 23 | Safe areas | Open Home, Workout (with the bottom Finish bar) and Templates. Rotate is not needed. | Bottom tab bar and Finish bar sit above the home indicator bar, not behind it. Top content clears the status bar and Dynamic Island. Every button is easy to tap with the thumb. | |
+| 24 | Rest timer (bonus) | Settings, turn on automatic rest. Log a set. | Rest countdown appears and beeps at 0 when the app is open. | |
+
+## Known limits (not bugs)
+
+- **No sound while the phone is locked** except through the push notification.
+  The in-app beep only works while the app is open and was started by a tap.
+- **Focus modes can silence alerts.** iOS may deliver the notification silently
+  or hold it back when Do Not Disturb or another Focus is on. Allow TrainMe in
+  your Focus settings if you want alerts to break through.
+- **Low Power Mode** may stop the hidden muted video from autoplaying, and iOS
+  may release the screen wake lock sooner. If the screen locks in Low Power
+  Mode, turn that mode off for workouts.
+- Alerts only work for the app installed on the Home Screen, not in a Safari tab.
+- Alert timing depends on Apple's push service; a delay of a few seconds is normal.
