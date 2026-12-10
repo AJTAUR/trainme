@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
-  boolean, check, date, doublePrecision, index, integer, jsonb, numeric,
+  bigint, boolean, check, date, doublePrecision, index, integer, jsonb, numeric,
   pgTable, text, timestamp, unique, uuid,
 } from "drizzle-orm/pg-core";
 
@@ -185,6 +185,8 @@ export const pushJobs = pgTable("push_jobs", {
   qstashMessageId: text("qstash_message_id"),
   /** Exercise name used as the notification body (no personal data beyond that). */
   label: text("label"),
+  /** Highest client sequence number applied; older schedule/cancel requests are ignored. */
+  lastSeq: bigint("last_seq", { mode: "number" }).notNull().default(0),
   createdAt: tstz("created_at").notNull().defaultNow(),
   cancelledAt: tstz("cancelled_at"),
   sentAt: tstz("sent_at"),

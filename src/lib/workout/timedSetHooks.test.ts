@@ -15,19 +15,19 @@ describe("timedSetHooks", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/push/schedule");
     expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body)).toEqual({ setId: "s1", endsAt: 123456, label: "Plank" });
+    expect(JSON.parse(init.body)).toEqual({ setId: "s1", endsAt: 123456, label: "Plank", seq: expect.any(Number) });
   });
 
   it("omits the label when none is given", () => {
     onTimedSetStarted("s1", 5);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ setId: "s1", endsAt: 5 });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ setId: "s1", endsAt: 5, seq: expect.any(Number) });
   });
 
   it("onTimedSetCancelled POSTs /api/push/cancel with the setId", () => {
     onTimedSetCancelled("s1");
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/push/cancel");
-    expect(JSON.parse(init.body)).toEqual({ setId: "s1" });
+    expect(JSON.parse(init.body)).toEqual({ setId: "s1", seq: expect.any(Number) });
   });
 
   it("swallows a rejected fetch and a synchronous throw (fire-and-forget)", async () => {
@@ -41,6 +41,18 @@ describe("timedSetHooks", () => {
     await new Promise((r) => setTimeout(r, 20));
     process.off("unhandledRejection", unhandled);
     expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  it("seq is strictly increasing across calls even when Date.now() is frozen or goes backwards", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(1_900_000_000_000);
+    onTimedSetStarted("s1", 1); onTimedSetCancelled("s1"); onTimedSetStarted("s1", 2);
+    vi.setSystemTime(1_800_000_000_000);
+    onTimedSetCancelled("s1");
+    vi.useRealTimers();
+    const seqs = fetchMock.mock.calls.map((c) => JSON.parse(c[1].body).seq as number);
+    expect(seqs).toHaveLength(4);
+    for (let i = 1; i < seqs.length; i++) expect(seqs[i]).toBeGreaterThan(seqs[i - 1]);
   });
 
   it("does nothing while navigator.onLine is false", () => {

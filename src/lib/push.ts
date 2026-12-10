@@ -108,12 +108,14 @@ export async function fireJob(deps: PushDeps, setId: string): Promise<FireSummar
 
   const { sent, removed, failed } = await sendToAll(deps, { title: "Time's up", body: job.label || DEFAULT_LABEL, tag: setId, url: "/workout" });
   if (sent === 0 && failed > 0) {
+    // Only touch the job we claimed: a newer schedule (different endsAt/last_seq) must not be cancelled.
+    const mine = and(eq(pushJobs.setId, setId), eq(pushJobs.endsAt, job.endsAt), eq(pushJobs.lastSeq, job.lastSeq));
     // Nothing got through (push service 5xx / network): release the claim so QStash can retry.
     if (deps.now() > job.endsAt.getTime() + RETRY_WINDOW_MS) {
-      await deps.db.update(pushJobs).set({ cancelledAt: new Date(deps.now()) }).where(eq(pushJobs.setId, setId));
+      await deps.db.update(pushJobs).set({ cancelledAt: new Date(deps.now()) }).where(mine);
       return { status: "skipped", reason: "expired", sent, removed, failed };
     }
-    await deps.db.update(pushJobs).set({ sentAt: null }).where(eq(pushJobs.setId, setId));
+    await deps.db.update(pushJobs).set({ sentAt: null }).where(mine);
     return { status: "retry", sent, removed, failed };
   }
   return { status: "sent", sent, removed, failed };
@@ -139,21 +141,36 @@ export async function handleFire(deps: PushDeps | null, req: Request): Promise<R
   return reply(summary.status === "retry" ? 500 : 200, summary);
 }
 
+const isSeq = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+
+/**
+ * Schedule (or re-schedule) a set's alert. `seq` is a client-side monotonically
+ * increasing number: requests can be reordered on the network, so the guarded
+ * upsert only applies when seq is strictly greater than the stored last_seq
+ * (atomic in SQL). QStash side effects happen only after that write succeeds.
+ */
 export async function handleSchedule(deps: PushDeps | null, req: Request): Promise<Response> {
   if (!deps) return NOT_CONFIGURED();
   const b = await readJson(req);
   if (!b) return bad("Invalid JSON");
-  const { setId, endsAt, label } = b;
+  const { setId, endsAt, label, seq } = b;
   const now = deps.now();
   if (!isSetId(setId)) return bad("Invalid setId");
+  if (!isSeq(seq)) return bad("Invalid seq");
   if (typeof endsAt !== "number" || !Number.isFinite(endsAt) || endsAt < now - PAST_SLACK_MS || endsAt > now + MAX_AHEAD_MS) {
     return bad("Invalid endsAt");
   }
   if (label !== undefined && (typeof label !== "string" || label.length > 80)) return bad("Invalid label");
 
-  const [existing] = await deps.db.select().from(pushJobs).where(eq(pushJobs.setId, setId));
-  await cancelMessage(deps, existing?.qstashMessageId);
+  const [existing] = await deps.db.select({ id: pushJobs.qstashMessageId }).from(pushJobs).where(eq(pushJobs.setId, setId));
+  const values = { endsAt: new Date(endsAt), label: label?.trim() || null, cancelledAt: null, sentAt: null, lastSeq: seq };
+  const applied = await deps.db
+    .insert(pushJobs).values({ setId, ...values })
+    .onConflictDoUpdate({ target: pushJobs.setId, set: values, setWhere: sql`${pushJobs.lastSeq} < ${seq}` })
+    .returning({ setId: pushJobs.setId });
+  if (applied.length === 0) return reply(200, { ignored: "stale" });
 
+  await cancelMessage(deps, existing?.id);
   let messageId: string;
   try {
     ({ messageId } = await deps.scheduler.publish({
@@ -162,28 +179,27 @@ export async function handleSchedule(deps: PushDeps | null, req: Request): Promi
   } catch {
     return reply(502, { error: "could not schedule" });
   }
-  const values = { endsAt: new Date(endsAt), qstashMessageId: messageId, label: label?.trim() || null, cancelledAt: null, sentAt: null };
-  await deps.db.insert(pushJobs).values({ setId, ...values }).onConflictDoUpdate({ target: pushJobs.setId, set: values });
-  // A concurrent schedule for the same set may have written after us (last writer wins):
-  // our message is then an orphan; cancel it best effort (the stale guard skips it anyway).
-  const [row] = await deps.db.select({ id: pushJobs.qstashMessageId }).from(pushJobs).where(eq(pushJobs.setId, setId));
-  if (row && row.id !== messageId) await cancelMessage(deps, messageId);
+  const stored = await deps.db
+    .update(pushJobs).set({ qstashMessageId: messageId })
+    .where(and(eq(pushJobs.setId, setId), eq(pushJobs.lastSeq, seq)))
+    .returning({ setId: pushJobs.setId });
+  // A newer schedule/cancel won in between: our message is an orphan (the stale guard skips it anyway).
+  if (stored.length === 0) await cancelMessage(deps, messageId);
   return reply(200, { ok: true });
 }
 
+/** Cancel is applied only if its seq beats the stored last_seq, so a late cancel can never kill a newer schedule. */
 export async function handleCancel(deps: PushDeps | null, req: Request): Promise<Response> {
   if (!deps) return NOT_CONFIGURED();
   const b = await readJson(req);
   if (!b || !isSetId(b.setId)) return bad("Invalid setId");
-  const [job] = await deps.db.select().from(pushJobs).where(eq(pushJobs.setId, b.setId));
-  if (job) {
-    // Conditional on the row we read: a stale cancel must never cancel a newer schedule.
-    const updated = await deps.db
-      .update(pushJobs).set({ cancelledAt: new Date(deps.now()) })
-      .where(and(eq(pushJobs.setId, b.setId), sql`${pushJobs.qstashMessageId} is not distinct from ${job.qstashMessageId}`))
-      .returning({ setId: pushJobs.setId });
-    if (updated.length > 0) await cancelMessage(deps, job.qstashMessageId);
-  }
+  if (!isSeq(b.seq)) return bad("Invalid seq");
+  const updated = await deps.db
+    .update(pushJobs).set({ cancelledAt: new Date(deps.now()), lastSeq: b.seq })
+    .where(and(eq(pushJobs.setId, b.setId), sql`${pushJobs.lastSeq} < ${b.seq}`))
+    .returning({ id: pushJobs.qstashMessageId });
+  if (updated.length === 0) return reply(200, { ignored: "stale" });
+  await cancelMessage(deps, updated[0].id);
   return reply(200, { ok: true });
 }
 

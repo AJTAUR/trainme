@@ -49,6 +49,8 @@ export function TimedSetTimer({ setId, setNumber, targetSec, label, onComplete }
     if (!done || !run || run.endsAt === null) return;
     beep();
     // App is on screen: the beep is the alert, so drop the push. Hidden/locked pages must keep it.
+    // Known race: this cancel (sent at ~endsAt) can lose to QStash delivering at ceil(endsAt) seconds.
+    // Failure mode is a duplicate beep + push, never a lost alert.
     if (typeof document !== "undefined" && document.visibilityState === "visible") onTimedSetCancelled(run.setId);
     storeRun(null);
     // Reaching zero is an external (clock) event: finishing the set here is intended.

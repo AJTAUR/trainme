@@ -1,0 +1,1 @@
+ALTER TABLE "push_jobs" ADD COLUMN "last_seq" bigint DEFAULT 0 NOT NULL;
