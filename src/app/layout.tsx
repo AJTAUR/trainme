@@ -21,6 +21,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: "#0f172a",
+  // Always dark, whatever the phone appearance: native controls, keyboard and scrollbars too.
+  colorScheme: "dark",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

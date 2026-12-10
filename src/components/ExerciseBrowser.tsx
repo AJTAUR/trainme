@@ -19,7 +19,7 @@ function Chips({ label, options, value, onChange }: { label: string; options: st
             type="button"
             aria-pressed={on}
             onClick={() => onChange(on ? "" : o)}
-            className={`min-h-11 shrink-0 rounded-full border px-4 text-sm capitalize ${on ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900" : "border-neutral-300 dark:border-neutral-700"}`}
+            className={`min-h-11 shrink-0 rounded-full border px-4 text-sm capitalize ${on ? "border-white bg-white text-slate-900" : "border-slate-600 text-slate-200"}`}
           >
             {o}
           </button>
@@ -73,14 +73,15 @@ export function ExerciseBrowser({ onPick }: { onPick?: (e: ExerciseSummary) => v
 
   return (
     <div>
-      <div className="sticky top-0 z-10 -mx-4 space-y-2 bg-white/95 px-4 pb-2 pt-2 backdrop-blur dark:bg-neutral-950/95">
+      {/* Sticks just below the status bar (the app draws under it); the ::before strip covers that area. */}
+      <div className="sticky top-[env(safe-area-inset-top)] z-10 -mx-4 space-y-2 bg-slate-900/95 px-4 pb-2 pt-2 backdrop-blur before:absolute before:inset-x-0 before:bottom-full before:h-[env(safe-area-inset-top)] before:bg-slate-900">
         <input
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search exercises"
           aria-label="Search exercises"
-          className="min-h-11 w-full rounded-lg border border-neutral-300 px-3 text-base dark:border-neutral-700 dark:bg-neutral-900"
+          className="min-h-11 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 text-base text-slate-100 placeholder-slate-400"
         />
         <Chips label="Muscle" options={MUSCLES} value={muscle} onChange={setMuscle} />
         <Chips label="Equipment" options={EQUIPMENT} value={equipment} onChange={setEquipment} />
@@ -88,14 +89,14 @@ export function ExerciseBrowser({ onPick }: { onPick?: (e: ExerciseSummary) => v
       <ul className="mt-2 space-y-2">
         {items.map((e) => <ExerciseCard key={e.id} exercise={e} onSelect={onPick} />)}
       </ul>
-      {!loading && !error && items.length === 0 && <p className="mt-6 text-center text-neutral-500">No exercises match.</p>}
-      {error && <p role="alert" className="mt-6 text-center text-red-600">Could not load exercises.</p>}
+      {!loading && !error && items.length === 0 && <p className="mt-6 text-center text-slate-400">No exercises match.</p>}
+      {error && <p role="alert" className="mt-6 text-center text-red-400">Could not load exercises.</p>}
       {(hasMore || loading) && (
         <button
           type="button"
           disabled={loading}
           onClick={() => void load(items.length)}
-          className="mt-4 min-h-11 w-full rounded-lg border border-neutral-300 disabled:opacity-50 dark:border-neutral-700"
+          className="mt-4 min-h-11 w-full rounded-lg border border-slate-600 disabled:opacity-50"
         >
           {loading ? "Loading…" : "Load more"}
         </button>

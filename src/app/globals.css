@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* The app is always dark; make native controls (selects, date inputs, scrollbars) match. */
+:root {
+  color-scheme: dark;
+}
+
 /* Two stacked images alternating: 1.2s per frame, 2.4s cycle. */
 @keyframes exercise-crossfade {
   0%, 40% { opacity: 1; }

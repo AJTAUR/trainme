@@ -24,7 +24,7 @@ export default function LoginPage() {
     setBusy(false);
   }
 
-  const field = "min-h-12 w-full rounded-lg border border-neutral-300 px-3 text-base";
+  const field = "min-h-12 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 text-base text-slate-100 placeholder-slate-400";
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 px-4 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
       <h1 className="text-2xl font-semibold">TrainMe</h1>
@@ -33,8 +33,8 @@ export default function LoginPage() {
           required placeholder="Email" aria-label="Email" className={field} />
         <input name="password" type="password" autoComplete="current-password"
           required placeholder="Password" aria-label="Password" className={field} />
-        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-        <button type="submit" disabled={busy} className="min-h-12 rounded-lg bg-black px-4 text-base font-medium text-white disabled:opacity-60">
+        {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+        <button type="submit" disabled={busy} className="min-h-12 rounded-lg bg-white px-4 text-base font-semibold text-slate-900 disabled:opacity-60">
           {busy ? "Signing in..." : "Sign in"}
         </button>
       </form>

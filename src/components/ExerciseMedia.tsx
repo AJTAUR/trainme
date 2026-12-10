@@ -16,7 +16,7 @@ export function ExerciseMedia({ exercise, className = "aspect-[4/3] w-full", eag
   const [mediaFailed, setMediaFailed] = useState(false);
   const [imagesFailed, setImagesFailed] = useState(false);
   const loading = eager ? "eager" : "lazy";
-  const box = `relative overflow-hidden rounded-md bg-neutral-100 dark:bg-neutral-800 ${className}`;
+  const box = `relative overflow-hidden rounded-md bg-slate-800 ${className}`;
   const { name, mediaUrl, imageUrls } = exercise;
 
   if (mediaUrl && !mediaFailed) {
@@ -70,9 +70,9 @@ export function ExerciseMedia({ exercise, className = "aspect-[4/3] w-full", eag
 
   return (
     <div className={`${box} flex flex-col items-center justify-center gap-0.5 p-1 text-center`}>
-      <span className="line-clamp-2 text-xs font-semibold leading-tight text-neutral-700 dark:text-neutral-200">{name}</span>
+      <span className="line-clamp-2 text-xs font-semibold leading-tight text-slate-200">{name}</span>
       {exercise.primaryMuscles[0] && (
-        <span className="text-[10px] leading-tight text-neutral-500">{exercise.primaryMuscles[0]}</span>
+        <span className="text-[10px] leading-tight text-slate-400">{exercise.primaryMuscles[0]}</span>
       )}
     </div>
   );

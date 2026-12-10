@@ -8,13 +8,13 @@ export function ExerciseCard({ exercise, onSelect }: { exercise: ExerciseSummary
       <ExerciseMedia exercise={exercise} className="h-16 w-16 shrink-0" />
       <div className="min-w-0">
         <p className="truncate font-medium">{exercise.name}</p>
-        <p className="truncate text-sm text-neutral-500">
+        <p className="truncate text-sm text-slate-400">
           {[muscles, exercise.equipment].filter(Boolean).join(" · ")}
         </p>
       </div>
     </>
   );
-  const box = "flex min-h-[72px] items-center gap-3 rounded-lg border border-neutral-200 p-2 dark:border-neutral-800";
+  const box = "flex min-h-[72px] items-center gap-3 rounded-lg border border-slate-700 bg-slate-900 p-2";
   if (onSelect) {
     return (
       <li>
