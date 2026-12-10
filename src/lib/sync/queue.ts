@@ -75,6 +75,26 @@ export async function deadCount(): Promise<number> {
   return (await deadEntries()).reduce((n, d) => n + rowCount(d.batch), 0);
 }
 
+/**
+ * Moves every quarantined row back into the pending queue (one transaction) so
+ * the next flush retries it. Returns the number of rows moved.
+ */
+export async function retryDead(): Promise<number> {
+  const db = await getLocalDb();
+  const tx = db.transaction(["pending", "dead"], "readwrite");
+  const dead = tx.objectStore("dead");
+  const entries = await dead.getAll();
+  let rows = 0;
+  for (const d of entries) {
+    await coalesceInto(tx.objectStore("pending"), d.batch);
+    rows += rowCount(d.batch);
+  }
+  await dead.clear();
+  await tx.done;
+  if (rows) notifyEnqueued();
+  return rows;
+}
+
 /** Remove the exact posted row versions from pending entry `key` (rows re-enqueued meanwhile stay). */
 async function ack(key: number, posted: SyncBatch): Promise<void> {
   const db = await getLocalDb();

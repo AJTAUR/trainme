@@ -10,7 +10,21 @@ const weight = (name: string) => numeric(name, { precision: 8, scale: 2, mode: "
 export type SessionStatus = "active" | "paused" | "completed" | "abandoned";
 export type TrackingType = "weighted_reps" | "bodyweight_reps" | "timed" | "distance" | "assisted";
 export type WeightUnit = "lb" | "kg";
-export type ExerciseSnapshot = { name: string; muscles: string[]; media: string[] };
+/**
+ * Snapshot of an exercise at workout time. `exerciseId`, `mediaUrl` and
+ * `targetDurationSec` were added later and are optional so older rows stay valid.
+ */
+export type ExerciseSnapshot = {
+  name: string;
+  muscles: string[];
+  media: string[];
+  /** exercise_bank id the snapshot was taken from (matches "last time" lookups). */
+  exerciseId?: string;
+  /** Owner-supplied media override at workout time. */
+  mediaUrl?: string | null;
+  /** Target seconds per set for timed exercises (the set rows hold actual durations). */
+  targetDurationSec?: number;
+};
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),

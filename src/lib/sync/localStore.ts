@@ -70,6 +70,20 @@ export async function saveSet(set: SessionSetRow): Promise<void> {
   }, { ...emptyBatch(), sets: [set] });
 }
 
+/**
+ * Saves the whole in-progress workout and enqueues `delta` (the rows that
+ * changed) in ONE transaction. When the workout has ended (completed or
+ * abandoned) the active record is removed instead and every row is enqueued,
+ * so nothing can be dropped from the sync queue on finish.
+ */
+export async function saveWorkout(next: ActiveWorkout, delta: SyncBatch): Promise<void> {
+  const ended = next.session.status === "completed" || next.session.status === "abandoned";
+  await mutateAndEnqueue(
+    () => (ended ? null : next),
+    ended ? { sessions: [next.session], sessionExercises: next.exercises, sets: next.sets } : delta,
+  );
+}
+
 export async function loadActiveSession(): Promise<ActiveWorkout | null> {
   const db = await getLocalDb();
   return (await db.get("active", ACTIVE_KEY)) ?? null;

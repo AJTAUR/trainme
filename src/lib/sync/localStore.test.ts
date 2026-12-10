@@ -3,7 +3,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetLocalDbForTests } from "./idb";
 import {
-  _testHooks, clearActiveSession, loadActiveSession, saveSession, saveSessionExercise, saveSet,
+  _testHooks, clearActiveSession, loadActiveSession, saveSession, saveSessionExercise, saveSet, saveWorkout,
 } from "./localStore";
 import { flush, pendingBatches, pendingCount } from "./queue";
 import type { SessionExerciseRow, SessionRow, SessionSetRow } from "./types";
@@ -99,6 +99,33 @@ describe("localStore", () => {
       }
       expect((await loadActiveSession())?.sets).toEqual([]);
       expect((await pendingBatches()).flatMap((x) => x.sets)).toEqual([]);
+    });
+
+    it("saveWorkout stores the whole workout (incl. local-only fields) and enqueues the delta in one transaction", async () => {
+      const w = { session, exercises: [exercise], sets: [set], templateName: "Legs", pausedAt: null };
+      await saveWorkout(w, { sessions: [session], sessionExercises: [exercise], sets: [] });
+      expect(await loadActiveSession()).toEqual(w);
+      expect(await pendingBatches()).toEqual([{ sessions: [session], sessionExercises: [exercise], sets: [] }]);
+
+      _testHooks.afterActiveWrite = () => { throw new Error("tab killed"); };
+      const edited = { ...set, actualReps: 9, updatedAt: "2026-12-01T07:09:00.000Z" };
+      try {
+        await expect(saveWorkout({ ...w, sets: [edited] }, { sessions: [], sessionExercises: [], sets: [edited] })).rejects.toThrow("tab killed");
+      } finally {
+        _testHooks.afterActiveWrite = undefined;
+      }
+      expect(await loadActiveSession()).toEqual(w);
+      expect((await pendingBatches()).flatMap((x) => x.sets)).toEqual([]);
+    });
+
+    it("saveWorkout of an ended workout clears the active record and enqueues every row", async () => {
+      const w = { session, exercises: [exercise], sets: [set] };
+      await saveWorkout(w, { sessions: [session], sessionExercises: [exercise], sets: [set] });
+      await flush(async () => {});
+      const done = { ...w, session: { ...session, status: "completed" as const, endedAt: "2026-12-01T08:00:00.000Z", updatedAt: "2026-12-01T08:00:00.000Z" } };
+      await saveWorkout(done, { sessions: [done.session], sessionExercises: [], sets: [] });
+      expect(await loadActiveSession()).toBeNull();
+      expect(await pendingBatches()).toEqual([{ sessions: [done.session], sessionExercises: [exercise], sets: [set] }]);
     });
 
     it("clearActiveSession after save leaves the data in pending, even if already flushed", async () => {

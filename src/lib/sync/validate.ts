@@ -117,11 +117,16 @@ function snapshot(o: Obj, k: string, p: string): ExerciseSnapshot {
   const v = o[k];
   const path = `${p}.${k}`;
   if (!isObj(v)) return fail(path, "must be an object");
-  return {
+  const out: ExerciseSnapshot = {
     name: str(v.name, `${path}.name`, 1, MAX_TEXT),
     muscles: strArray(v.muscles, `${path}.muscles`, 50, MAX_TEXT),
     media: strArray(v.media, `${path}.media`, 20, 2_000),
   };
+  // Optional fields (added later); omitted when absent so older rows round-trip unchanged.
+  if (v.exerciseId !== undefined) out.exerciseId = str(v.exerciseId, `${path}.exerciseId`, 1, MAX_TEXT);
+  if (v.mediaUrl !== undefined) out.mediaUrl = strOrNull(v, "mediaUrl", path, 2_000);
+  if (v.targetDurationSec !== undefined) out.targetDurationSec = int(v, "targetDurationSec", path, 0, MAX_DURATION_SEC);
+  return out;
 }
 
 function rows(input: Obj, key: keyof SyncBatch, max: number): Obj[] {

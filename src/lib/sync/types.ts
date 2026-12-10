@@ -54,6 +54,10 @@ export type ActiveWorkout = {
   session: SessionRow;
   exercises: SessionExerciseRow[];
   sets: SessionSetRow[];
+  /** Local-only (never synced): template name shown in the runner header. */
+  templateName?: string;
+  /** Local-only (never synced): when the current pause began (ISO), null when running. */
+  pausedAt?: string | null;
 };
 
 export const SYNC_LIMITS = {

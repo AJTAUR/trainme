@@ -108,6 +108,18 @@ describe("parseSyncBatch", () => {
     rejects(c, /snapshot/);
   });
 
+  it("keeps optional snapshot fields (exerciseId, mediaUrl, targetDurationSec) and stays backward compatible", () => {
+    const b = valid();
+    const snap = { name: "Plank", muscles: [], media: ["https://x/0.jpg"], exerciseId: "Plank", mediaUrl: null, targetDurationSec: 45 };
+    (b.sessionExercises[0] as Record<string, unknown>).snapshot = snap;
+    expect(parseSyncBatch(b).sessionExercises[0].snapshot).toEqual(snap);
+    expect(Object.keys(parseSyncBatch(valid()).sessionExercises[0].snapshot)).toEqual(["name", "muscles", "media"]);
+    const bad = valid(); (bad.sessionExercises[0] as Record<string, unknown>).snapshot = { ...snap, targetDurationSec: -1 };
+    rejects(bad, /targetDurationSec/);
+    const bad2 = valid(); (bad2.sessionExercises[0] as Record<string, unknown>).snapshot = { ...snap, exerciseId: 7 };
+    rejects(bad2, /exerciseId/);
+  });
+
   it("rejects an oversize batch (> 500 sets)", () => {
     const b = valid();
     b.sets = Array.from({ length: 501 }, () => ({ ...b.sets[0] }));

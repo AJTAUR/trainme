@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetLocalDbForTests } from "./idb";
 import {
   PermanentSyncError, createSyncPoster, deadCount, deadEntries, enqueue, flush, flushWithBackoff,
-  pendingBatches, pendingCount, startAutoFlush,
+  pendingBatches, pendingCount, retryDead, startAutoFlush,
 } from "./queue";
 import { SYNC_LIMITS, type SessionExerciseRow, type SessionRow, type SessionSetRow, type SyncBatch } from "./types";
 
@@ -117,6 +117,20 @@ describe("queue", () => {
       expect(ok.sort()).toEqual([id(1), id(2), id(3), id(4)]);
       expect(await pendingCount()).toBe(0);
       expect((await deadEntries()).flatMap((d) => d.batch.sets.map((r) => r.id))).toEqual([BAD]);
+    });
+
+    it("retryDead moves every dead row back to pending (atomically) and notifies the flusher", async () => {
+      await enqueue(b([set(666)]));
+      await flush(rejectBad);
+      await enqueue(b([set(1, { updatedAt: "2026-12-01T07:06:00.000Z" })]));
+      expect(await deadCount()).toBe(1);
+      expect(await retryDead()).toBe(1);
+      expect(await deadCount()).toBe(0);
+      expect((await pendingBatches()).flatMap((x) => x.sets.map((r) => r.id)).sort()).toEqual([id(1), BAD]);
+      const sent: string[] = [];
+      await flush(async (x) => { sent.push(...x.sets.map((r) => r.id)); });
+      expect(sent.sort()).toEqual([id(1), BAD]);
+      expect(await retryDead()).toBe(0);
     });
 
     it("a 500 (non-permanent error) keeps the batch queued and quarantines nothing", async () => {
