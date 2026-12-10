@@ -39,6 +39,9 @@ export const STALE_MS = 12 * 60 * 60 * 1000;
 
 const defaultId = () => crypto.randomUUID();
 
+/** Active or paused; ended workouts are read-only for every set/exercise mutator. */
+const isOpen = (w: ActiveWorkout) => w.session.status === "active" || w.session.status === "paused";
+
 /** ISO time for a row update: `now`, but always strictly after `prev`. */
 function bump(prev: string, now: Date): string {
   const p = Date.parse(prev);
@@ -125,6 +128,7 @@ function applyPatch(s: SessionSetRow, patch: SetPatch): SessionSetRow {
 
 /** Edits a set's actuals (planned or completed). Targets are never touched. */
 export function editSet(w: ActiveWorkout, setId: string, patch: SetPatch, now: Date): ActiveWorkout {
+  if (!isOpen(w)) return w;
   const s = w.sets.find((x) => x.id === setId);
   if (!s) return w;
   const next = applyPatch(s, patch);
@@ -134,6 +138,7 @@ export function editSet(w: ActiveWorkout, setId: string, patch: SetPatch, now: D
 
 /** Appends a planned set copying the last set's targets and unit. */
 export function addSet(w: ActiveWorkout, sessionExerciseId: string, now: Date, opts: IdOptions = {}): ActiveWorkout {
+  if (!isOpen(w)) return w;
   const e = w.exercises.find((x) => x.id === sessionExerciseId);
   if (!e) return w;
   const existing = setsFor(w, sessionExerciseId);
@@ -151,7 +156,7 @@ export function addSet(w: ActiveWorkout, sessionExerciseId: string, now: Date, o
  * If every set is done, a new set is appended and completed.
  */
 export function logSet(w: ActiveWorkout, sessionExerciseId: string, patch: SetPatch, now: Date, opts: IdOptions = {}): ActiveWorkout {
-  if (!w.exercises.some((e) => e.id === sessionExerciseId)) return w;
+  if (!isOpen(w) || !w.exercises.some((e) => e.id === sessionExerciseId)) return w;
   let cur = w;
   let target = setsFor(cur, sessionExerciseId).find((s) => s.completedAt === null);
   if (!target) {
@@ -169,29 +174,82 @@ export function logSet(w: ActiveWorkout, sessionExerciseId: string, patch: SetPa
 }
 
 /**
- * Swaps the exercise at `position` for this session only. The row keeps its id,
- * position and completed sets; its snapshot becomes the new exercise and
- * `replacedFrom` records the old exercise id. Planned sets keep their targets
- * as editable defaults and lose any half-typed actuals. The template is untouched.
+ * Rows in display order: by position, and within one position in creation order
+ * (the original first, then each replacement after the row it replaced; new
+ * rows are appended to `exercises`, and Array#sort is stable).
  */
-export function swapExercise(w: ActiveWorkout, position: number, newExercise: ExerciseInfo, now: Date): ActiveWorkout {
-  const e = w.exercises.find((x) => x.position === position);
+export function orderedExercises(w: ActiveWorkout): SessionExerciseRow[] {
+  return [...w.exercises].sort((a, b) => a.position - b.position);
+}
+
+/** The row currently being worked at `position` (the latest replacement, else the original). */
+export function currentExerciseAt(w: ActiveWorkout, position: number): SessionExerciseRow | undefined {
+  const rows = w.exercises.filter((x) => x.position === position);
+  return rows[rows.length - 1];
+}
+
+/**
+ * Swaps the exercise at `position` for this session only (the template is untouched).
+ * - No completed sets on the current row: swap in place (same row id). `replacedFrom`
+ *   keeps the start of the chain if the row was already a replacement.
+ * - Completed sets exist: the old row and its completed sets stay as they are
+ *   (history stays truthful); a NEW row at the same position takes the new snapshot,
+ *   `replacedFrom` = old exercise id and the old tracking type, and the uncompleted
+ *   sets MOVE to it (same set ids, renumbered from 1, actuals cleared, targets kept).
+ */
+export function swapExercise(
+  w: ActiveWorkout, position: number, newExercise: ExerciseInfo, now: Date, opts: IdOptions = {},
+): ActiveWorkout {
+  if (!isOpen(w)) return w;
+  const e = currentExerciseAt(w, position);
   if (!e) return w;
-  const swapped: SessionExerciseRow = {
-    ...e,
-    snapshot: snapshotOf(newExercise, e.snapshot.targetDurationSec),
-    replacedFrom: e.snapshot.exerciseId ?? e.snapshot.name,
-    updatedAt: bump(e.updatedAt, now),
+  const oldId = e.snapshot.exerciseId ?? e.snapshot.name;
+  const snapshot = snapshotOf(newExercise, e.snapshot.targetDurationSec);
+  const mine = setsFor(w, e.id);
+  const clear = (s: SessionSetRow, sessionExerciseId: string, setNumber: number): SessionSetRow => {
+    const same = s.sessionExerciseId === sessionExerciseId && s.setNumber === setNumber
+      && s.actualReps === null && s.actualWeight === null && s.durationSec === null;
+    return same ? s : {
+      ...s, sessionExerciseId, setNumber, actualReps: null, actualWeight: null, durationSec: null,
+      updatedAt: bump(s.updatedAt, now),
+    };
   };
-  return {
-    ...w,
-    exercises: w.exercises.map((x) => (x.id === e.id ? swapped : x)),
-    sets: w.sets.map((s) => {
-      if (s.sessionExerciseId !== e.id || s.completedAt !== null) return s;
-      if (s.actualReps === null && s.actualWeight === null && s.durationSec === null) return s;
-      return { ...s, actualReps: null, actualWeight: null, durationSec: null, updatedAt: bump(s.updatedAt, now) };
-    }),
+
+  if (!mine.some((s) => s.completedAt !== null)) {
+    const swapped: SessionExerciseRow = {
+      ...e, snapshot, replacedFrom: e.replacedFrom ?? oldId, updatedAt: bump(e.updatedAt, now),
+    };
+    const cleared = new Map(mine.map((s) => [s.id, clear(s, e.id, s.setNumber)]));
+    return {
+      ...w,
+      exercises: w.exercises.map((x) => (x.id === e.id ? swapped : x)),
+      sets: w.sets.map((s) => cleared.get(s.id) ?? s),
+    };
+  }
+
+  const newId = opts.newId ?? defaultId;
+  const row: SessionExerciseRow = {
+    id: newId(), sessionId: e.sessionId, position, snapshot, trackingType: e.trackingType,
+    replacedFrom: oldId, updatedAt: bump(e.updatedAt, now),
   };
+  const pending = mine.filter((s) => s.completedAt === null);
+  const moved = new Map(pending.map((s, i) => [s.id, clear(s, row.id, i + 1)]));
+  const sets = w.sets.map((s) => moved.get(s.id) ?? s);
+  if (!pending.length) {
+    // Every set was done: give the new exercise one planned set with the same targets.
+    sets.push(plannedSet(newId(), row.id, 1, mine[mine.length - 1], row.updatedAt));
+  }
+  return { ...w, exercises: [...w.exercises, row], sets };
+}
+
+/** Un-completes a logged set: completedAt and actuals back to null (targets kept). */
+export function undoSet(w: ActiveWorkout, setId: string, now: Date): ActiveWorkout {
+  if (!isOpen(w)) return w;
+  const s = w.sets.find((x) => x.id === setId);
+  if (!s || s.completedAt === null) return w;
+  return replaceSet(w, {
+    ...s, completedAt: null, actualReps: null, actualWeight: null, durationSec: null, updatedAt: bump(s.updatedAt, now),
+  });
 }
 
 /** Milliseconds of the pause in progress (0 if running). Never negative. */
@@ -220,8 +278,6 @@ export function resumeSession(w: ActiveWorkout, now: Date): ActiveWorkout {
     pausedAt: null,
   };
 }
-
-const isOpen = (w: ActiveWorkout) => w.session.status === "active" || w.session.status === "paused";
 
 function end(w: ActiveWorkout, status: "completed" | "abandoned", now: Date): ActiveWorkout {
   return {

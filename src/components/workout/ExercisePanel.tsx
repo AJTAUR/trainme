@@ -34,12 +34,13 @@ type Props = {
   lastTime: LastSet[] | undefined;
   onLog: (patch: SetPatch) => void;
   onEdit: (setId: string, patch: SetPatch) => void;
+  onUndo: (setId: string) => void;
   onAddSet: () => void;
   onSwap: () => void;
 };
 
 /** One exercise card: form visual, target vs last time, set rows, complete/timer, add set, swap. */
-export function ExercisePanel({ exercise, sets, lastTime, onLog, onEdit, onAddSet, onSwap }: Props) {
+export function ExercisePanel({ exercise, sets, lastTime, onLog, onEdit, onUndo, onAddSet, onSwap }: Props) {
   const { snapshot, trackingType } = exercise;
   const next = sets.find((s) => s.completedAt === null);
   const doneCount = sets.filter((s) => s.completedAt !== null).length;
@@ -71,6 +72,7 @@ export function ExercisePanel({ exercise, sets, lastTime, onLog, onEdit, onAddSe
             trackingType={trackingType}
             targetDurationSec={snapshot.targetDurationSec}
             onEdit={(patch) => onEdit(s.id, patch)}
+            onUndo={() => onUndo(s.id)}
           />
         ))}
       </ol>

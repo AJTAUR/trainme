@@ -4,13 +4,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useActiveWorkout } from "@/hooks/useActiveWorkout";
-import { useWorkoutWakeLock } from "@/hooks/useWorkoutWakeLock";
 import type { ExerciseSummary } from "@/lib/exerciseSearch";
 import type { ActiveWorkout } from "@/lib/sync/types";
 import type { Template } from "@/lib/templates";
 import { elapsedMs, formatDuration } from "@/lib/timer";
 import { primeAudio } from "@/lib/workout/beep";
 import { loggedSetCount, startSession, type ExerciseLookup } from "@/lib/workout/session";
+import { useWakeLockControl } from "@/components/WakeLockProvider";
 import { Runner } from "./Runner";
 
 const deviceTimeZone = () => {
@@ -48,8 +48,13 @@ export function WorkoutScreen({ restDefaultSec = 60, autoRest = false }: Workout
   const router = useRouter();
   const startParam = useSearchParams().get("start");
   const { workout, loaded, storageFailed, staleClosed, begin, apply } = useActiveWorkout();
-  const wake = useWorkoutWakeLock(workout !== null);
-  const acquireWake = wake.acquire;
+  const wake = useWakeLockControl();
+  const { activate: activateWake, stop: stopWake } = wake;
+  const hasWorkout = workout !== null;
+
+  // Resumed workout (no tap): make sure the lock is held. It is owned by the root
+  // provider, so leaving this screen does NOT release it; finishing does.
+  useEffect(() => { if (hasWorkout) activateWake(false); }, [hasWorkout, activateWake]);
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
@@ -70,7 +75,7 @@ export function WorkoutScreen({ restDefaultSec = 60, autoRest = false }: Workout
     if (fromTap) {
       // Inside the tap: iOS allows audio and the wake-lock video fallback only from a gesture.
       primeAudio();
-      acquireWake();
+      activateWake(true);
     }
     setStarting(t.id);
     setNotice(null);
@@ -78,7 +83,7 @@ export function WorkoutScreen({ restDefaultSec = 60, autoRest = false }: Workout
     begin(startSession(t, lookup, new Date(), deviceTimeZone()));
     setStarting(null);
     window.scrollTo({ top: 0 });
-  }, [begin, acquireWake]);
+  }, [begin, activateWake]);
 
   // ?start=<templateId> (from Home): start once, then drop the param so a reload resumes instead.
   useEffect(() => {
@@ -105,7 +110,7 @@ export function WorkoutScreen({ restDefaultSec = 60, autoRest = false }: Workout
         wake={wake}
         restDefaultSec={restDefaultSec}
         autoRest={autoRest}
-        onEnded={(w) => setNotice(summaryOf(w))}
+        onEnded={(w) => { stopWake(); setNotice(summaryOf(w)); }}
       />
     );
   }

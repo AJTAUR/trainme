@@ -5,8 +5,8 @@ import type { ActiveWorkout } from "@/lib/sync/types";
 import { adjust } from "@/lib/timer";
 import type { LastSet } from "@/lib/workout/lastSets";
 import {
-  abandon, addSet, editSet, finish, logSet, loggedSetCount, pauseSession, resumeSession, setsFor, swapExercise,
-  type SetPatch,
+  abandon, addSet, currentExerciseAt, editSet, finish, logSet, loggedSetCount, orderedExercises, pauseSession,
+  resumeSession, setsFor, swapExercise, undoSet, type SetPatch,
 } from "@/lib/workout/session";
 import { ExercisePanel } from "./ExercisePanel";
 import { FinishBar } from "./FinishBar";
@@ -14,6 +14,7 @@ import { RestTimer } from "./RestTimer";
 import { SwapSheet } from "./SwapSheet";
 import { SyncStatusChip } from "./SyncStatusChip";
 
+const doneLabel = (n: number) => `${n} ${n === 1 ? "set" : "sets"} done`;
 const restUntil = (sec: number) => ({ endsAt: Date.now() + sec * 1000 });
 
 type Apply = (fn: (w: ActiveWorkout) => ActiveWorkout) => ActiveWorkout | null;
@@ -42,7 +43,7 @@ type Props = {
   workout: ActiveWorkout;
   apply: Apply;
   storageFailed: boolean;
-  wake: { held: boolean; warning: string | null };
+  wake: { held: boolean; warning: string | null; retry: () => void };
   restDefaultSec: number;
   autoRest: boolean;
   onEnded: (w: ActiveWorkout) => void;
@@ -52,10 +53,10 @@ type Props = {
 export function Runner({ workout, apply, storageFailed, wake, restDefaultSec, autoRest, onEnded }: Props) {
   const [swapping, setSwapping] = useState<number | null>(null);
   const [rest, setRest] = useState<{ endsAt: number } | null>(null);
-  const exercises = [...workout.exercises].sort((a, b) => a.position - b.position);
+  const exercises = orderedExercises(workout);
   const lastSets = useLastSets(exercises.map((e) => e.snapshot.exerciseId).filter((x): x is string => !!x));
   const paused = workout.session.status === "paused";
-  const swapTarget = exercises.find((e) => e.position === swapping);
+  const swapTarget = swapping === null ? undefined : currentExerciseAt(workout, swapping);
 
   const log = (seId: string, patch: SetPatch) => {
     apply((w) => logSet(w, seId, patch, new Date()));
@@ -74,7 +75,16 @@ export function Runner({ workout, apply, storageFailed, wake, restDefaultSec, au
           <SyncStatusChip />
         </div>
         {wake.held && <p className="text-xs text-emerald-400">Screen stays on</p>}
-        {wake.warning && <p role="alert" className="text-xs text-amber-400">{wake.warning}</p>}
+        {wake.warning && (
+          <button
+            type="button"
+            onClick={wake.retry}
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg bg-amber-900 px-3 text-left text-sm text-amber-50"
+          >
+            <span>{wake.warning}</span>
+            <span className="font-semibold underline">Tap to keep screen on</span>
+          </button>
+        )}
         {storageFailed && (
           <p role="alert" className="rounded-lg bg-red-900 p-3 text-sm font-semibold text-red-50">
             Not saved on this phone — keep this screen open
@@ -82,7 +92,12 @@ export function Runner({ workout, apply, storageFailed, wake, restDefaultSec, au
         )}
       </header>
 
-      {exercises.map((e) => (
+      {exercises.map((e) => (currentExerciseAt(workout, e.position)?.id !== e.id ? (
+        // An exercise swapped out after some sets: its done sets stay on it, shown compactly.
+        <p key={e.id} className="rounded-lg bg-slate-800 px-3 py-2 text-sm text-slate-300">
+          {e.snapshot.name} — {doneLabel(setsFor(workout, e.id).filter((s) => s.completedAt).length)}
+        </p>
+      ) : (
         <ExercisePanel
           key={e.id}
           exercise={e}
@@ -90,10 +105,11 @@ export function Runner({ workout, apply, storageFailed, wake, restDefaultSec, au
           lastTime={e.snapshot.exerciseId ? lastSets[e.snapshot.exerciseId] : []}
           onLog={(patch) => log(e.id, patch)}
           onEdit={(setId, patch) => apply((w) => editSet(w, setId, patch, new Date()))}
+          onUndo={(setId) => apply((w) => undoSet(w, setId, new Date()))}
           onAddSet={() => apply((w) => addSet(w, e.id, new Date()))}
           onSwap={() => setSwapping(e.position)}
         />
-      ))}
+      )))}
 
       {rest && (
         <RestTimer

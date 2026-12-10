@@ -5,6 +5,7 @@ import type { Db } from "@/db/client";
 import type { SessionStatus } from "@/db/schema";
 import { applySync } from "@/lib/sync/applySync";
 import { lastSets } from "@/lib/workout/lastSets";
+import { diffWorkout, finish, logSet, startSession, swapExercise } from "@/lib/workout/session";
 
 let db: Db;
 vi.mock("@/db/client", () => ({ getDb: () => db }));
@@ -57,6 +58,32 @@ describe("lastSets", () => {
     await seed({ status: "abandoned", startedAt: "2026-12-07T07:00:00.000Z", exerciseId: "fly", sets: [{ w: 99, r: 1 }] });
     await seed({ status: "completed", startedAt: "2026-12-07T07:00:00.000Z", name: "fly", sets: [{ w: 1, r: 1 }] });
     expect(await lastSets(db, "fly")).toEqual([]);
+  });
+});
+
+describe("lastSets after a mid-workout swap", () => {
+  it("Cable Fly's history keeps the pre-swap sets; Dumbbell Fly's has only its own", async () => {
+    const mk = (id: string, name: string) => ({ id, name, primaryMuscles: ["chest"], imageUrls: [], mediaUrl: null });
+    const t0 = new Date("2026-12-09T07:00:00.000Z");
+    const at = (m: number) => new Date(t0.getTime() + m * 60_000);
+    let w = startSession(
+      { id: "t", name: "Push", items: [{ exerciseId: "cable_fly", trackingType: "weighted_reps", sets: 3, reps: 12, weight: 40, unit: "lb" }] },
+      { cable_fly: mk("cable_fly", "Cable Fly") }, t0, "UTC",
+    );
+    w = logSet(w, w.exercises[0].id, {}, at(1));
+    w = logSet(w, w.exercises[0].id, {}, at(2));
+    w = swapExercise(w, 0, mk("db_fly", "Dumbbell Fly"), at(3));
+    w = logSet(w, w.exercises[1].id, { actualWeight: 25 }, at(4));
+    w = finish(w, at(5));
+    await applySync(db, diffWorkout(null, w), new Date());
+
+    expect(await lastSets(db, "cable_fly")).toEqual([
+      { setNumber: 1, actualReps: 12, actualWeight: 40, unit: "lb", durationSec: null },
+      { setNumber: 2, actualReps: 12, actualWeight: 40, unit: "lb", durationSec: null },
+    ]);
+    expect(await lastSets(db, "db_fly")).toEqual([
+      { setNumber: 1, actualReps: 12, actualWeight: 25, unit: "lb", durationSec: null },
+    ]);
   });
 });
 

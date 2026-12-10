@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { TemplateItem } from "@/lib/templates";
 import {
-  abandon, addSet, diffWorkout, editSet, finish, isStale, logSet, pauseSession, previousPerformance,
-  resumeSession, startSession, swapExercise, type ExerciseInfo, type SetSummary,
+  abandon, addSet, currentExerciseAt, diffWorkout, editSet, finish, isStale, logSet, orderedExercises, pauseSession,
+  previousPerformance, resumeSession, startSession, swapExercise, undoSet, type ExerciseInfo, type SetSummary,
 } from "./session";
 import type { ActiveWorkout } from "@/lib/sync/types";
 
@@ -38,6 +38,7 @@ const setsOf = (w: ActiveWorkout, position: number) => {
   return w.sets.filter((s) => s.sessionExerciseId === e.id).sort((a, b) => a.setNumber - b.setNumber);
 };
 const exAt = (w: ActiveWorkout, position: number) => w.exercises.find((x) => x.position === position)!;
+const currentAt = (w: ActiveWorkout, position: number) => currentExerciseAt(w, position)!;
 
 /** Every row in `after` that changed vs `before` must have a strictly later updatedAt. */
 function expectMonotonic(before: ActiveWorkout, after: ActiveWorkout) {
@@ -151,29 +152,71 @@ describe("logSet / editSet / addSet", () => {
 });
 
 describe("swapExercise", () => {
-  it("Cable Fly -> Dumbbell Fly at position 3 keeps position and completed sets, sets replacedFrom, inherits targets, never mutates the template", () => {
+  it("Cable Fly -> Dumbbell Fly at position 3 with a completed set: original row keeps its completed set, a new row at the same position takes the remaining sets", () => {
     const before = structuredClone(template);
     let w = start();
     const fly = exAt(w, 3);
     w = logSet(w, fly.id, { actualWeight: 30 }, at(MIN));
     w = editSet(w, setsOf(w, 3)[1].id, { actualReps: 9 }, at(2 * MIN)); // planned, not completed
     const prev = w;
-    const swapped = swapExercise(w, 3, BANK.db_fly, at(3 * MIN));
+    const swapped = swapExercise(w, 3, BANK.db_fly, at(3 * MIN), { newId: () => "77777777-7777-4777-8777-777777777777" });
 
-    const e = exAt(swapped, 3);
-    expect(e.id).toBe(fly.id);
-    expect(e.position).toBe(3);
-    expect(e.replacedFrom).toBe("cable_fly");
+    // Original row: untouched, still Cable Fly, only its completed set.
+    const orig = swapped.exercises.find((x) => x.id === fly.id)!;
+    expect(orig).toEqual(fly);
+    expect(orig.snapshot.exerciseId).toBe("cable_fly");
+    const origSets = swapped.sets.filter((x) => x.sessionExerciseId === fly.id);
+    expect(origSets).toEqual([setsOf(prev, 3)[0]]);
+
+    // Replacement row: new id, same position, replacedFrom, new snapshot, old tracking type.
+    const e = currentAt(swapped, 3);
+    expect(e.id).toBe("77777777-7777-4777-8777-777777777777");
+    expect(e).toMatchObject({ position: 3, replacedFrom: "cable_fly", trackingType: "weighted_reps", sessionId: w.session.id });
     expect(e.snapshot).toMatchObject({ exerciseId: "db_fly", name: "Dumbbell Fly", media: BANK.db_fly.imageUrls });
-    expect(e.trackingType).toBe("weighted_reps");
-    const s = setsOf(swapped, 3);
-    expect(s).toHaveLength(3);
-    expect(s[0]).toEqual(setsOf(prev, 3)[0]); // completed set kept untouched
-    expect(s[1]).toMatchObject({ targetReps: 12, targetWeight: 25, unit: "lb", actualReps: null, actualWeight: null, completedAt: null });
-    expect(s[2]).toMatchObject({ targetReps: 12, targetWeight: 25 });
+    const moved = swapped.sets.filter((x) => x.sessionExerciseId === e.id).sort((a, b) => a.setNumber - b.setNumber);
+    expect(moved.map((x) => x.id)).toEqual([setsOf(prev, 3)[1].id, setsOf(prev, 3)[2].id]); // moved, same ids
+    expect(moved.map((x) => x.setNumber)).toEqual([1, 2]);
+    expect(moved[0]).toMatchObject({ targetReps: 12, targetWeight: 25, unit: "lb", actualReps: null, actualWeight: null, completedAt: null });
     expect(swapped.exercises.filter((x) => x.position !== 3)).toEqual(prev.exercises.filter((x) => x.position !== 3));
+    expect(swapped.sets).toHaveLength(prev.sets.length);
     expect(template).toEqual(before);
     expectMonotonic(prev, swapped);
+    expect(diffWorkout(prev, swapped).sessionExercises.map((x) => x.id)).toEqual([e.id]);
+  });
+
+  it("with no completed sets swaps in place (same row id), keeping targets", () => {
+    const w = start();
+    const fly = exAt(w, 3);
+    const swapped = swapExercise(w, 3, BANK.db_fly, at(MIN));
+    expect(swapped.exercises).toHaveLength(w.exercises.length);
+    const e = currentAt(swapped, 3);
+    expect(e).toMatchObject({ id: fly.id, position: 3, replacedFrom: "cable_fly" });
+    expect(e.snapshot.exerciseId).toBe("db_fly");
+    expect(setsOf(swapped, 3).map((x) => [x.id, x.targetReps, x.targetWeight])).toEqual(setsOf(w, 3).map((x) => [x.id, 12, 25]));
+  });
+
+  it("A -> B -> C in place keeps the original replacedFrom (chain start)", () => {
+    let w = start();
+    w = swapExercise(w, 3, BANK.db_fly, at(MIN));
+    w = swapExercise(w, 3, ex("pec_deck", "Pec Deck"), at(2 * MIN));
+    expect(w.exercises.filter((x) => x.position === 3)).toHaveLength(1);
+    expect(currentAt(w, 3)).toMatchObject({ replacedFrom: "cable_fly" });
+    expect(currentAt(w, 3).snapshot.exerciseId).toBe("pec_deck");
+  });
+
+  it("A (done sets) -> B (done sets) -> C keeps every completed set on its own exercise and swaps the current row", () => {
+    let w = start();
+    w = logSet(w, exAt(w, 3).id, {}, at(MIN));
+    w = swapExercise(w, 3, BANK.db_fly, at(2 * MIN));
+    w = logSet(w, currentAt(w, 3).id, { actualWeight: 20 }, at(3 * MIN));
+    w = swapExercise(w, 3, ex("pec_deck", "Pec Deck"), at(4 * MIN));
+    const rows = w.exercises.filter((x) => x.position === 3);
+    expect(rows.map((x) => x.snapshot.exerciseId)).toEqual(["cable_fly", "db_fly", "pec_deck"]);
+    expect(rows.map((x) => x.replacedFrom)).toEqual([null, "cable_fly", "db_fly"]);
+    const done = (id: string) => w.sets.filter((x) => x.sessionExerciseId === id).map((x) => [x.setNumber, x.completedAt !== null]);
+    expect(done(rows[0].id)).toEqual([[1, true]]);
+    expect(done(rows[1].id)).toEqual([[1, true]]);
+    expect(done(rows[2].id)).toEqual([[1, false]]);
   });
 
   it("keeps the target duration when swapping a timed exercise", () => {
@@ -238,6 +281,45 @@ describe("finish / abandon", () => {
     const a = abandon(w, at(2 * MIN));
     expect(a.session).toMatchObject({ status: "abandoned", endedAt: at(2 * MIN).toISOString() });
     expect(finish(a, at(3 * MIN))).toBe(a);
+  });
+});
+
+describe("undoSet", () => {
+  it("un-completes a set (actuals back to null, targets kept) so a one-set workout finishes as abandoned", () => {
+    const w0 = start();
+    const w1 = logSet(w0, exAt(w0, 0).id, { actualReps: 6 }, at(MIN));
+    const setId = setsOf(w1, 0)[0].id;
+    const w2 = undoSet(w1, setId, at(2 * MIN));
+    expect(setsOf(w2, 0)[0]).toMatchObject({ completedAt: null, actualReps: null, actualWeight: null, durationSec: null, targetReps: 8, targetWeight: 135 });
+    expectMonotonic(w1, w2);
+    expect(finish(w2, at(3 * MIN)).session.status).toBe("abandoned");
+    expect(undoSet(w2, setId, at(4 * MIN))).toBe(w2); // already planned: no-op
+  });
+});
+
+describe("ended workouts are read-only", () => {
+  it("logSet/editSet/addSet/undoSet/swapExercise return the workout unchanged once finished or abandoned", () => {
+    let w = start();
+    w = logSet(w, exAt(w, 0).id, {}, at(MIN));
+    for (const ended of [finish(w, at(2 * MIN)), abandon(w, at(2 * MIN))]) {
+      const bench = exAt(ended, 0).id;
+      expect(logSet(ended, bench, {}, at(3 * MIN))).toBe(ended);
+      expect(editSet(ended, setsOf(ended, 0)[0].id, { actualReps: 1 }, at(3 * MIN))).toBe(ended);
+      expect(addSet(ended, bench, at(3 * MIN))).toBe(ended);
+      expect(undoSet(ended, setsOf(ended, 0)[0].id, at(3 * MIN))).toBe(ended);
+      expect(swapExercise(ended, 3, BANK.db_fly, at(3 * MIN))).toBe(ended);
+    }
+  });
+});
+
+describe("orderedExercises", () => {
+  it("orders by position, then each replacement after the row it replaced", () => {
+    let w = start();
+    w = logSet(w, exAt(w, 1).id, {}, at(MIN));
+    w = swapExercise(w, 1, BANK.db_fly, at(2 * MIN));
+    expect(orderedExercises(w).map((x) => [x.position, x.snapshot.exerciseId])).toEqual([
+      [0, "bench"], [1, "row"], [1, "db_fly"], [2, "plank"], [3, "cable_fly"],
+    ]);
   });
 });
 

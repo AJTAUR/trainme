@@ -47,11 +47,13 @@ function Stepper({ label, less, more, value, step, decimal, onCommit }: {
 }
 
 /** One set: reps/weight steppers (actual, defaulting to target) or the timed duration. */
-export function SetRow({ set, trackingType, targetDurationSec, onEdit }: {
+export function SetRow({ set, trackingType, targetDurationSec, onEdit, onUndo }: {
   set: SessionSetRow;
   trackingType: TrackingType;
   targetDurationSec?: number;
   onEdit: (patch: SetPatch) => void;
+  /** Un-complete a mis-tapped set. */
+  onUndo: () => void;
 }) {
   const done = set.completedAt !== null;
   const n = set.setNumber;
@@ -84,7 +86,19 @@ export function SetRow({ set, trackingType, targetDurationSec, onEdit }: {
           )}
         </div>
       )}
-      {done && <span className="shrink-0 rounded bg-emerald-700 px-2 py-0.5 text-xs font-semibold">Done</span>}
+      {done && (
+        <div className="flex shrink-0 items-center gap-1">
+          <span className="rounded bg-emerald-700 px-2 py-0.5 text-xs font-semibold">Done</span>
+          <button
+            type="button"
+            aria-label={`Undo set ${n}`}
+            onClick={onUndo}
+            className="min-h-11 min-w-11 rounded-lg border border-slate-600 px-2 text-xs font-semibold"
+          >
+            Undo
+          </button>
+        </div>
+      )}
     </li>
   );
 }

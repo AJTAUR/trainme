@@ -12,7 +12,7 @@ afterEach(cleanup);
 
 describe("SetRow", () => {
   it("shows targets as editable defaults with numeric keypads", () => {
-    render(<SetRow set={planned} trackingType="weighted_reps" onEdit={() => {}} />);
+    render(<SetRow set={planned} trackingType="weighted_reps" onEdit={() => {}} onUndo={() => {}} />);
     const reps = screen.getByLabelText("Set 2 reps");
     const weight = screen.getByLabelText("Set 2 weight (lb)");
     expect(reps).toHaveValue("12");
@@ -23,7 +23,7 @@ describe("SetRow", () => {
 
   it("typing a decimal weight commits it exactly on blur", () => {
     const onEdit = vi.fn();
-    render(<SetRow set={planned} trackingType="weighted_reps" onEdit={onEdit} />);
+    render(<SetRow set={planned} trackingType="weighted_reps" onEdit={onEdit} onUndo={() => {}} />);
     const weight = screen.getByLabelText("Set 2 weight (lb)");
     fireEvent.change(weight, { target: { value: "22.5" } });
     expect(onEdit).not.toHaveBeenCalled();
@@ -33,7 +33,7 @@ describe("SetRow", () => {
 
   it("steppers change reps from the current value; invalid text reverts without saving", () => {
     const onEdit = vi.fn();
-    render(<SetRow set={{ ...planned, actualReps: 10 }} trackingType="weighted_reps" onEdit={onEdit} />);
+    render(<SetRow set={{ ...planned, actualReps: 10 }} trackingType="weighted_reps" onEdit={onEdit} onUndo={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "More reps, set 2" }));
     expect(onEdit).toHaveBeenLastCalledWith({ actualReps: 11 });
     fireEvent.click(screen.getByRole("button", { name: "Fewer reps, set 2" }));
@@ -47,8 +47,19 @@ describe("SetRow", () => {
   });
 
   it("bodyweight rows have no weight input; completed rows are marked done", () => {
-    render(<SetRow set={{ ...planned, completedAt: "2026-12-10T07:05:00.000Z", actualReps: 12 }} trackingType="bodyweight_reps" onEdit={() => {}} />);
+    render(<SetRow set={{ ...planned, completedAt: "2026-12-10T07:05:00.000Z", actualReps: 12 }} trackingType="bodyweight_reps" onEdit={() => {}} onUndo={() => {}} />);
     expect(screen.queryByLabelText(/weight/)).toBeNull();
     expect(screen.getByText("Done")).toBeInTheDocument();
+  });
+
+  it("completed rows offer Undo (44px target); planned rows do not", () => {
+    const onUndo = vi.fn();
+    const { rerender } = render(<SetRow set={{ ...planned, completedAt: "2026-12-10T07:05:00.000Z" }} trackingType="weighted_reps" onEdit={() => {}} onUndo={onUndo} />);
+    const undo = screen.getByRole("button", { name: "Undo set 2" });
+    expect(undo.className).toMatch(/min-h-11/);
+    fireEvent.click(undo);
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    rerender(<SetRow set={planned} trackingType="weighted_reps" onEdit={() => {}} onUndo={onUndo} />);
+    expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
   });
 });
