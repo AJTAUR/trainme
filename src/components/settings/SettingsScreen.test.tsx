@@ -26,7 +26,7 @@ beforeEach(() => {
     return Response.json({ ok: true });
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 const puts = () => calls.filter((c) => c.method === "PUT");
 const WARNING = /Saved workout weights will be converted and rounded \(for example 20 lb becomes 10 kg\)\. Switching back may not return the original numbers\. Past workouts keep the unit they were logged in\./;
@@ -93,5 +93,33 @@ describe("SettingsScreen", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/login"));
     expect(calls.some((c) => c.url === "/api/logout" && c.method === "POST")).toBe(true);
+  });
+
+  it("log out also drops the offline copies (worker pages, saved workouts list) before going to /login", async () => {
+    localStorage.setItem("trainme.templates", "[]");
+    localStorage.setItem("trainme.exerciseLookup", "{}");
+    const order: string[] = [];
+    const postMessage = vi.fn(() => { order.push("clear"); });
+    vi.stubGlobal("navigator", { ...navigator, serviceWorker: { controller: { postMessage } } });
+    replace.mockImplementation(() => { order.push("login"); });
+    render(<SettingsScreen lockSha="abc123" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/login"));
+    expect(postMessage).toHaveBeenCalledWith({ type: "clear" });
+    expect(order).toEqual(["clear", "login"]);
+    expect(localStorage.getItem("trainme.templates")).toBeNull();
+    expect(localStorage.getItem("trainme.exerciseLookup")).toBeNull();
+    replace.mockReset();
+  });
+
+  it("log out still goes to /login when clearing and the logout call both fail", async () => {
+    vi.stubGlobal("navigator", { ...navigator, serviceWorker: { controller: { postMessage: () => { throw new Error("gone"); } } } });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/logout") throw new TypeError("offline");
+      return Response.json(initial);
+    }));
+    render(<SettingsScreen lockSha="abc123" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/login"));
   });
 });

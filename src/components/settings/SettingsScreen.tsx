@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import { EnableNotifications } from "@/components/EnableNotifications";
 import { useSyncStatus } from "@/components/SyncProvider";
 import { deviceTimeZone, useSettings, type Settings } from "@/hooks/useSettings";
+import { clearOfflineShell } from "@/lib/swWarm";
 
 const UNIT_WARNING =
   "Saved workout weights will be converted and rounded (for example 20 lb becomes 10 kg). Switching back may not return the original numbers. Past workouts keep the unit they were logged in.";
@@ -61,7 +62,9 @@ export function SettingsScreen({ lockSha }: { lockSha: string }) {
   }
 
   async function logout() {
-    try { await fetch("/api/logout", { method: "POST" }); } finally { router.replace("/login"); }
+    clearOfflineShell(); // best effort, never throws: saved pages and workouts list leave this phone
+    try { await fetch("/api/logout", { method: "POST" }); } catch { /* offline: still leave */ }
+    router.replace("/login");
   }
 
   if (!settings) return <p className="text-slate-400">Loading…</p>;

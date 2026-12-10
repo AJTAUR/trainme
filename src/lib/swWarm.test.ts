@@ -1,0 +1,58 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { clearOfflineShell, warmOfflineShell } from "./swWarm";
+
+afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe("warmOfflineShell", () => {
+  it("asks the active worker to warm when online", async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal("navigator", { onLine: true, serviceWorker: { ready: Promise.resolve({ active: { postMessage } }) } });
+    warmOfflineShell();
+    await flush();
+    expect(postMessage).toHaveBeenCalledWith({ type: "warm" });
+  });
+  it("does nothing offline, without a worker, or when ready rejects", async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal("navigator", { onLine: false, serviceWorker: { ready: Promise.resolve({ active: { postMessage } }) } });
+    warmOfflineShell();
+    vi.stubGlobal("navigator", { onLine: true });
+    expect(() => warmOfflineShell()).not.toThrow();
+    vi.stubGlobal("navigator", { onLine: true, serviceWorker: { ready: Promise.reject(new Error("x")) } });
+    expect(() => warmOfflineShell()).not.toThrow();
+    vi.stubGlobal("navigator", { onLine: true, serviceWorker: { ready: Promise.resolve({ active: null }) } });
+    expect(() => warmOfflineShell()).not.toThrow();
+    await flush();
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("clearOfflineShell", () => {
+  it("removes the offline copies from localStorage and tells the controlling worker to clear", () => {
+    localStorage.setItem("trainme.templates", "[]");
+    localStorage.setItem("trainme.exerciseLookup", "{}");
+    localStorage.setItem("other", "keep");
+    const postMessage = vi.fn();
+    vi.stubGlobal("navigator", { serviceWorker: { controller: { postMessage } } });
+    clearOfflineShell();
+    expect(localStorage.getItem("trainme.templates")).toBeNull();
+    expect(localStorage.getItem("trainme.exerciseLookup")).toBeNull();
+    expect(localStorage.getItem("other")).toBe("keep");
+    expect(postMessage).toHaveBeenCalledWith({ type: "clear" });
+  });
+  it("falls back to the ready worker when the page is not controlled", async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal("navigator", { serviceWorker: { controller: null, ready: Promise.resolve({ active: { postMessage } }) } });
+    clearOfflineShell();
+    await flush();
+    expect(postMessage).toHaveBeenCalledWith({ type: "clear" });
+  });
+  it("never throws (no worker, storage or postMessage failing)", () => {
+    vi.stubGlobal("navigator", {});
+    expect(() => clearOfflineShell()).not.toThrow();
+    vi.stubGlobal("navigator", { serviceWorker: { controller: { postMessage: () => { throw new Error("x"); } } } });
+    vi.stubGlobal("localStorage", { removeItem: () => { throw new Error("denied"); } });
+    expect(() => clearOfflineShell()).not.toThrow();
+  });
+});
