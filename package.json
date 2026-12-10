@@ -11,17 +11,20 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "import:exercises": "tsx --env-file-if-exists=.env.local scripts/import-exercises.ts",
-    "seed:user": "tsx --env-file-if-exists=.env.local scripts/seed-user.ts"
+    "seed:user": "tsx --env-file-if-exists=.env.local scripts/seed-user.ts",
+    "push:keys": "tsx scripts/push-keys.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
+    "@upstash/qstash": "^2.13.0",
     "bcryptjs": "^3.0.3",
     "drizzle-orm": "^0.45.4",
     "idb": "^8.0.4",
     "jose": "^6.3.1",
     "next": "16.5.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
@@ -32,6 +35,7 @@
     "@types/node": "^22.20.7",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/web-push": "^3.6.4",
     "@vitejs/plugin-react": "^6.3.1",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10",

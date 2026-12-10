@@ -15,6 +15,13 @@
       "when": 1796860134081,
       "tag": "0001_session_exercises_updated_at",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796864558079,
+      "tag": "0002_push_jobs",
+      "breakpoints": true
     }
   ]
 }

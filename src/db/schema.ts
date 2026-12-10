@@ -178,6 +178,18 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
   createdAt: tstz("created_at").notNull().defaultNow(),
 });
 
+/** One scheduled QStash push per timed set (keyed by the client's set id). */
+export const pushJobs = pgTable("push_jobs", {
+  setId: text("set_id").primaryKey(),
+  endsAt: tstz("ends_at").notNull(),
+  qstashMessageId: text("qstash_message_id"),
+  /** Exercise name used as the notification body (no personal data beyond that). */
+  label: text("label"),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+  cancelledAt: tstz("cancelled_at"),
+  sentAt: tstz("sent_at"),
+});
+
 export const loginAttempts = pgTable(
   "login_attempts",
   {
