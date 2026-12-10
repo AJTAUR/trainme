@@ -37,8 +37,8 @@ const btn = "flex min-h-12 min-w-12 items-center justify-center rounded-xl px-3 
  * at zero it beeps and completes the set with the planned duration; Skip ends
  * it early and logs the time actually done.
  */
-export function TimedSetTimer({ setId, setNumber, targetSec, onComplete }: {
-  setId: string; setNumber: number; targetSec: number; onComplete: (durationSec: number) => void;
+export function TimedSetTimer({ setId, setNumber, targetSec, label, onComplete }: {
+  setId: string; setNumber: number; targetSec: number; label?: string; onComplete: (durationSec: number) => void;
 }) {
   // Survives a reload / iOS killing the tab: the countdown is timestamp based.
   const [run, setRunState] = useState<Run | null>(() => (typeof window === "undefined" ? null : loadRun(setId)));
@@ -60,7 +60,7 @@ export function TimedSetTimer({ setId, setNumber, targetSec, onComplete }: {
     const now = Date.now();
     const r: Run = { setId, endsAt: now + targetSec * 1000, remainingMs: targetSec * 1000, runStartedAt: now, ranMs: 0, plannedMs: targetSec * 1000 };
     setRun(r);
-    onTimedSetStarted(setId, r.endsAt!);
+    onTimedSetStarted(setId, r.endsAt!, label);
   };
   const pause = () => {
     if (!run || run.endsAt === null) return;
@@ -74,7 +74,7 @@ export function TimedSetTimer({ setId, setNumber, targetSec, onComplete }: {
     const now = Date.now();
     const r = { ...run, endsAt: now + run.remainingMs, runStartedAt: now };
     setRun(r);
-    onTimedSetStarted(setId, r.endsAt);
+    onTimedSetStarted(setId, r.endsAt, label);
   };
   const adjust = (deltaSec: number) => {
     if (!run) return;
@@ -86,7 +86,7 @@ export function TimedSetTimer({ setId, setNumber, targetSec, onComplete }: {
       const r = { ...run, endsAt: now + nextLeft, plannedMs };
       setRun(r);
       onTimedSetCancelled(setId);
-      onTimedSetStarted(setId, r.endsAt);
+      onTimedSetStarted(setId, r.endsAt, label);
     } else {
       setRun({ ...run, remainingMs: nextLeft, plannedMs });
     }

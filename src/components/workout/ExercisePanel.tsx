@@ -83,6 +83,7 @@ export function ExercisePanel({ exercise, sets, lastTime, onLog, onEdit, onUndo,
           setId={next.id}
           setNumber={next.setNumber}
           targetSec={snapshot.targetDurationSec ?? 30}
+          label={snapshot.name}
           onComplete={(durationSec) => onLog({ durationSec })}
         />
       )}

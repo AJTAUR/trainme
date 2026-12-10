@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { EnableNotifications } from "@/components/EnableNotifications";
 import { useSyncStatus } from "@/components/SyncProvider";
 import { deviceTimeZone, useSettings, type Settings } from "@/hooks/useSettings";
 
@@ -154,6 +155,10 @@ export function SettingsScreen({ lockSha }: { lockSha: string }) {
           <button type="button" className={btn} onClick={() => void sync.retry()}>Retry sync</button>
           <button type="button" className={btn} onClick={() => void sync.exportDead()}>Export unsynced data</button>
         </div>
+      </Card>
+
+      <Card title="Timed-set alerts">
+        <EnableNotifications />
       </Card>
 
       <Card title="Workouts">

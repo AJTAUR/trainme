@@ -71,7 +71,7 @@ describe("Runner", () => {
     render(<Harness initial={startSession(template, lookup, new Date(), "UTC")} />);
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
     fireEvent.click(screen.getByRole("button", { name: "Start set 1" }));
-    expect(started).toHaveBeenCalledWith(expect.any(String), expect.any(Number));
+    expect(started).toHaveBeenCalledWith(expect.any(String), expect.any(Number), expect.any(String));
     expect(screen.getByLabelText("Time left, set 1")).toHaveTextContent("0:30");
     await act(async () => { vi.advanceTimersByTime(31_000); });
     vi.useRealTimers();
