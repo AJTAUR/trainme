@@ -212,6 +212,12 @@ days. Open **Library** and confirm you see exercises with pictures.
    **Add to Home Screen**, then **Add**.
 4. Close Safari. Open TrainMe **from the new Home Screen icon**. It should open
    full screen without Safari's address bar. Sign in again if asked.
+   **Do this first sign-in with signal and keep the app open for about 10
+   seconds afterwards.** That is when the app saves its offline copy of Home
+   and Workout on the phone (the Home Screen app keeps its own copy, separate
+   from Safari). After that it opens and runs a workout with no signal. Logging
+   out (Settings, Log out) deletes that copy; the next sign-in with signal
+   saves it again.
 5. Go to **Settings** and tap **Turn on alerts** in the "Timed-set alerts" card.
    Allow notifications when iPhone asks. (This only works from the Home Screen
    icon, not from a normal Safari tab.) Tap the test button if one is shown.
