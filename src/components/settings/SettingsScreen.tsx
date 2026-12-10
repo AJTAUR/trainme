@@ -1,0 +1,180 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, type ReactNode } from "react";
+import { useSyncStatus } from "@/components/SyncProvider";
+import { deviceTimeZone, useSettings, type Settings } from "@/hooks/useSettings";
+
+const UNIT_WARNING =
+  "Saved workout weights will be converted and rounded (for example 20 lb becomes 10 kg). Switching back may not return the original numbers. Past workouts keep the unit they were logged in.";
+const TZ_WARNING = "Changing your timezone changes what counts as 'today'. Past workouts keep the timezone they were logged in.";
+const COMMON_ZONES = [
+  "UTC", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu",
+  "America/Toronto", "America/Mexico_City", "America/Sao_Paulo", "Europe/London", "Europe/Paris", "Europe/Berlin", "Europe/Madrid",
+  "Africa/Johannesburg", "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland",
+];
+
+const card = "rounded-2xl border border-slate-700 p-4";
+const btn = "min-h-11 rounded-lg border border-slate-600 px-4 text-sm font-semibold";
+const linkRow = "flex min-h-11 items-center rounded-lg border border-slate-700 px-3";
+
+function Card({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className={card}>
+      <h2 className="mb-3 text-base font-semibold">{title}</h2>
+      <div className="space-y-3">{children}</div>
+    </section>
+  );
+}
+
+export function SettingsScreen({ lockSha }: { lockSha: string }) {
+  const router = useRouter();
+  const { settings, setSettings } = useSettings();
+  const sync = useSyncStatus();
+  const [pendingUnit, setPendingUnit] = useState<"lb" | "kg" | null>(null);
+  const [tzDraft, setTzDraft] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function save(patch: Partial<Settings>): Promise<boolean> {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
+      const body = (await res.json().catch(() => null)) as { settings?: Settings; convertedTemplates?: number; error?: string } | null;
+      if (!res.ok || !body?.settings) { setError(body?.error ?? "Could not save. Try again."); return false; }
+      setSettings(body.settings);
+      if (patch.units) {
+        const n = body.convertedTemplates ?? 0;
+        setMessage(`Switched to ${patch.units}. ${n} ${n === 1 ? "workout" : "workouts"} converted.`);
+      }
+      return true;
+    } catch {
+      setError("Could not save. Check your connection and retry.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function logout() {
+    try { await fetch("/api/logout", { method: "POST" }); } finally { router.replace("/login"); }
+  }
+
+  if (!settings) return <p className="text-slate-400">Loading…</p>;
+  const tz = tzDraft ?? settings.timezone;
+  const tzChanged = tzDraft !== null && tzDraft !== settings.timezone;
+
+  return (
+    <div className="space-y-4 pb-8">
+      <h1 className="text-xl font-semibold">Settings</h1>
+      {error && <p role="alert" className="rounded-lg bg-red-900 p-3 text-sm text-red-50">{error}</p>}
+      {message && <p role="status" className="rounded-lg bg-slate-800 p-3 text-sm">{message}</p>}
+
+      <Card title="Units">
+        <div role="radiogroup" aria-label="Weight unit" className="grid grid-cols-2 gap-2">
+          {(["lb", "kg"] as const).map((u) => (
+            <button
+              key={u} type="button" role="radio" aria-checked={settings.units === u} disabled={busy}
+              onClick={() => { if (u !== settings.units) setPendingUnit(u); }}
+              className={`min-h-11 rounded-lg border font-semibold ${settings.units === u ? "border-emerald-400 bg-emerald-500 text-slate-900" : "border-slate-600"}`}
+            >
+              {u}
+            </button>
+          ))}
+        </div>
+        {pendingUnit && (
+          <div role="alertdialog" aria-label="Confirm unit change" className="space-y-3 rounded-lg border border-amber-500 bg-slate-800 p-3">
+            <p className="text-sm">{UNIT_WARNING}</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" className={btn} onClick={() => setPendingUnit(null)}>Cancel</button>
+              <button
+                type="button" disabled={busy}
+                className="min-h-11 rounded-lg bg-amber-400 px-4 text-sm font-bold text-slate-900"
+                onClick={async () => { const u = pendingUnit; if (await save({ units: u })) setPendingUnit(null); }}
+              >
+                Convert and switch to {pendingUnit}
+              </button>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      <Card title="Rest timer">
+        <div className="flex min-h-11 items-center justify-between gap-3">
+          <span id="auto-rest-label">Auto rest after each set</span>
+          <button
+            type="button" role="switch" aria-checked={settings.autoRest} aria-label="Auto rest" disabled={busy}
+            onClick={() => void save({ autoRest: !settings.autoRest })}
+            className={`min-h-11 min-w-16 rounded-full border px-4 font-semibold ${settings.autoRest ? "border-emerald-400 bg-emerald-500 text-slate-900" : "border-slate-600"}`}
+          >
+            {settings.autoRest ? "On" : "Off"}
+          </button>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <span>Default rest</span>
+          <div className="flex items-center gap-2">
+            <button type="button" aria-label="Decrease rest" disabled={busy || settings.restDefaultSec <= 10}
+              onClick={() => void save({ restDefaultSec: Math.max(10, settings.restDefaultSec - 10) })} className={`${btn} min-w-11`}>-</button>
+            <span className="min-w-14 text-center tabular-nums">{settings.restDefaultSec}s</span>
+            <button type="button" aria-label="Increase rest" disabled={busy || settings.restDefaultSec >= 600}
+              onClick={() => void save({ restDefaultSec: Math.min(600, settings.restDefaultSec + 10) })} className={`${btn} min-w-11`}>+</button>
+          </div>
+        </div>
+      </Card>
+
+      <Card title="Timezone">
+        <label className="block text-sm text-slate-300" htmlFor="tz">Time zone</label>
+        <input
+          id="tz" list="tz-list" value={tz} onChange={(e) => setTzDraft(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false}
+          className="min-h-11 w-full rounded-lg border border-slate-600 bg-slate-800 px-3"
+        />
+        <datalist id="tz-list">{COMMON_ZONES.map((z) => <option key={z} value={z} />)}</datalist>
+        {tzChanged && <p className="text-sm text-amber-300">{TZ_WARNING}</p>}
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className={btn} onClick={() => setTzDraft(deviceTimeZone())}>Use device time zone</button>
+          <button
+            type="button" disabled={busy || !tzChanged} className={`${btn} disabled:opacity-50`}
+            onClick={async () => { if (await save({ timezone: tz })) setTzDraft(null); }}
+          >
+            Save time zone
+          </button>
+        </div>
+      </Card>
+
+      <Card title="Sync status">
+        <p className="text-sm">
+          {sync.pending === null || sync.dead === null
+            ? "Sync unavailable on this device."
+            : `${sync.pending} waiting to sync, ${sync.dead} need attention`}
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className={btn} onClick={() => void sync.retry()}>Retry sync</button>
+          <button type="button" className={btn} onClick={() => void sync.exportDead()}>Export unsynced data</button>
+        </div>
+      </Card>
+
+      <Card title="Workouts">
+        <Link href="/templates" className={linkRow}>Manage workouts</Link>
+        <Link href="/" className={linkRow}>Weekly schedule</Link>
+      </Card>
+
+      <Card title="Your data">
+        <a href="/api/export" download className={linkRow}>Export my data</a>
+      </Card>
+
+      <Card title="Credits">
+        <p className="text-sm text-slate-300">
+          Exercise data: free-exercise-db (public domain, Unlicense), pinned to the commit in exercise-db.lock.json
+        </p>
+        <code className="block break-all text-xs text-slate-400">{lockSha}</code>
+      </Card>
+
+      <Card title="Account">
+        <button type="button" onClick={() => void logout()} className="min-h-11 w-full rounded-lg border border-red-500 font-semibold text-red-400">Log out</button>
+      </Card>
+    </div>
+  );
+}

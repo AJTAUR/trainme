@@ -1,0 +1,97 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace }) }));
+const retry = vi.fn(async () => {});
+const exportDead = vi.fn(async () => {});
+vi.mock("@/components/SyncProvider", () => ({
+  useSyncStatus: () => ({ pending: 2, dead: 1, refresh: () => {}, retry, exportDead }),
+}));
+
+import { SettingsScreen } from "./SettingsScreen";
+
+const initial = { units: "lb", timezone: "America/Chicago", restDefaultSec: 60, autoRest: false };
+let calls: { url: string; method: string; body?: unknown }[];
+
+beforeEach(() => {
+  calls = [];
+  retry.mockClear(); exportDead.mockClear(); replace.mockClear();
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ url, method, body });
+    if (url.startsWith("/api/settings") && method === "GET") return Response.json(initial);
+    if (url === "/api/settings" && method === "PUT") return Response.json({ settings: { ...initial, ...body }, convertedTemplates: 3 });
+    return Response.json({ ok: true });
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const puts = () => calls.filter((c) => c.method === "PUT");
+const WARNING = /Saved workout weights will be converted and rounded \(for example 20 lb becomes 10 kg\)\. Switching back may not return the original numbers\. Past workouts keep the unit they were logged in\./;
+
+describe("SettingsScreen", () => {
+  it("shows the unit warning and does not PUT until confirmed", async () => {
+    render(<SettingsScreen lockSha="abc123" />);
+    fireEvent.click(await screen.findByRole("radio", { name: "kg" }));
+    expect(screen.getByText(WARNING)).toBeTruthy();
+    expect(puts()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: /convert and switch/i }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].body).toEqual({ units: "kg" });
+    expect(await screen.findByText(/3 workouts converted/i)).toBeTruthy();
+  });
+
+  it("cancel closes the warning without PUT", async () => {
+    render(<SettingsScreen lockSha="abc123" />);
+    fireEvent.click(await screen.findByRole("radio", { name: "kg" }));
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    expect(screen.queryByText(WARNING)).toBeNull();
+    expect(puts()).toHaveLength(0);
+  });
+
+  it("warns when the timezone is changed and saves only on Save", async () => {
+    render(<SettingsScreen lockSha="abc123" />);
+    const tz = await screen.findByLabelText("Time zone");
+    fireEvent.change(tz, { target: { value: "Europe/Paris" } });
+    expect(screen.getByText("Changing your timezone changes what counts as 'today'. Past workouts keep the timezone they were logged in.")).toBeTruthy();
+    expect(puts()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Save time zone" }));
+    await waitFor(() => expect(puts()[0]?.body).toEqual({ timezone: "Europe/Paris" }));
+  });
+
+  it("rest settings: toggle auto rest and step the default", async () => {
+    render(<SettingsScreen lockSha="abc123" />);
+    fireEvent.click(await screen.findByRole("switch", { name: /auto rest/i }));
+    await waitFor(() => expect(puts()[0]?.body).toEqual({ autoRest: true }));
+    fireEvent.click(screen.getByRole("button", { name: /increase rest/i }));
+    await waitFor(() => expect(puts()[1]?.body).toEqual({ restDefaultSec: 70 }));
+  });
+
+  it("sync status shows counts and wires Retry sync and Export unsynced data", async () => {
+    render(<SettingsScreen lockSha="abc123" />);
+    expect(await screen.findByText(/2 waiting to sync/)).toBeTruthy();
+    expect(screen.getByText(/1 need attention/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry sync" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export unsynced data" }));
+    expect(retry).toHaveBeenCalled();
+    expect(exportDead).toHaveBeenCalled();
+  });
+
+  it("links, export, credits and sha", async () => {
+    render(<SettingsScreen lockSha="abc123" />);
+    expect((await screen.findByRole("link", { name: "Manage workouts" })).getAttribute("href")).toBe("/templates");
+    expect(screen.getByRole("link", { name: "Weekly schedule" }).getAttribute("href")).toBe("/");
+    expect(screen.getByRole("link", { name: "Export my data" }).getAttribute("href")).toBe("/api/export");
+    expect(screen.getByText(/free-exercise-db \(public domain, Unlicense\), pinned to the commit in exercise-db\.lock\.json/)).toBeTruthy();
+    expect(screen.getByText("abc123")).toBeTruthy();
+  });
+
+  it("log out calls POST /api/logout then goes to /login", async () => {
+    render(<SettingsScreen lockSha="abc123" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/login"));
+    expect(calls.some((c) => c.url === "/api/logout" && c.method === "POST")).toBe(true);
+  });
+});

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useActiveWorkout } from "@/hooks/useActiveWorkout";
+import { deviceTimeZone, useSettings } from "@/hooks/useSettings";
 import type { ExerciseSummary } from "@/lib/exerciseSearch";
 import type { ActiveWorkout } from "@/lib/sync/types";
 import type { Template } from "@/lib/templates";
@@ -13,9 +14,6 @@ import { loggedSetCount, startSession, type ExerciseLookup } from "@/lib/workout
 import { useWakeLockControl } from "@/components/WakeLockProvider";
 import { Runner } from "./Runner";
 
-const deviceTimeZone = () => {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; }
-};
 
 async function fetchExercises(ids: string[]): Promise<ExerciseLookup> {
   if (!ids.length) return {};
@@ -37,14 +35,18 @@ function summaryOf(w: ActiveWorkout): string {
 }
 
 export type WorkoutScreenProps = {
-  /** Rest timer length (Task 13 wires the real setting). */
+  /** Rest timer length used until settings load; the owner's setting wins afterwards. */
   restDefaultSec?: number;
-  /** Auto-start a rest timer after each set. Off by default. */
+  /** Auto-start a rest timer after each set. Off by default; the owner's setting wins once loaded. */
   autoRest?: boolean;
 };
 
 /** /workout: resumes the active workout, or lists templates with a big Start each (`?start=<id>` auto-starts). */
-export function WorkoutScreen({ restDefaultSec = 60, autoRest = false }: WorkoutScreenProps) {
+export function WorkoutScreen({ restDefaultSec: restDefault = 60, autoRest: autoRestDefault = false }: WorkoutScreenProps) {
+  const { settings } = useSettings();
+  const restDefaultSec = settings?.restDefaultSec ?? restDefault;
+  const autoRest = settings?.autoRest ?? autoRestDefault;
+  const timezone = settings?.timezone;
   const router = useRouter();
   const startParam = useSearchParams().get("start");
   const { workout, loaded, storageFailed, staleClosed, begin, apply } = useActiveWorkout();
@@ -80,10 +82,10 @@ export function WorkoutScreen({ restDefaultSec = 60, autoRest = false }: Workout
     setStarting(t.id);
     setNotice(null);
     const lookup = await fetchExercises([...new Set(t.items.map((i) => i.exerciseId))]);
-    begin(startSession(t, lookup, new Date(), deviceTimeZone()));
+    begin(startSession(t, lookup, new Date(), timezone ?? deviceTimeZone()));
     setStarting(null);
     window.scrollTo({ top: 0 });
-  }, [begin, activateWake]);
+  }, [begin, activateWake, timezone]);
 
   // ?start=<templateId> (from Home): start once, then drop the param so a reload resumes instead.
   useEffect(() => {

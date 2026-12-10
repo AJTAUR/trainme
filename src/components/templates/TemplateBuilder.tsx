@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { ExerciseSummary } from "@/lib/exerciseSearch";
 import type { Template, TemplateItem } from "@/lib/templates";
 import type { Unit } from "@/lib/units";
+import { useSettings } from "@/hooks/useSettings";
 import { itemWithType } from "@/lib/templateItemDefaults";
 import { ExercisePicker } from "./ExercisePicker";
 import { TemplateItemRow } from "./TemplateItemRow";
@@ -50,7 +51,9 @@ export function TemplateBuilder({ id }: { id: string | "new" }) {
     return () => { cancelled = true; };
   }, [id, isNew]);
 
-  // TODO(settings task): default new items to the owner's unit setting; no settings API exists yet.
+  // New items follow the owner's unit setting (falls back to the template's own unit until loaded).
+  const { settings } = useSettings();
+  const newItemUnit: Unit = settings?.units ?? unit;
 
   const update = (key: string, item: TemplateItem) => setDrafts((d) => d.map((x) => (x.key === key ? { ...x, item } : x)));
   const move = (i: number, dir: -1 | 1) =>
@@ -62,7 +65,7 @@ export function TemplateBuilder({ id }: { id: string | "new" }) {
 
   function add(e: ExerciseSummary) {
     setExercises((m) => ({ ...m, [e.id]: e }));
-    setDrafts((d) => [...d, { key: nextKey(), item: itemWithType(e.id, "weighted_reps", unit) }]);
+    setDrafts((d) => [...d, { key: nextKey(), item: itemWithType(e.id, "weighted_reps", newItemUnit) }]);
     setPicking(false);
   }
 

@@ -17,7 +17,7 @@ beforeEach(async () => {
 
 describe("GET /api/export", () => {
   it("returns an attachment named for the owner's today, with version and exportedAt", async () => {
-    const res = await GET(new Request("http://x/api/export"));
+    const res = await GET();
     expect(res.status).toBe(200);
     const today = new Date().toISOString().slice(0, 10);
     expect(res.headers.get("content-disposition")).toBe(`attachment; filename="trainme-export-${today}.json"`);

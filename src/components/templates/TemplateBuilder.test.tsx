@@ -5,15 +5,18 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 import { TemplateBuilder } from "./TemplateBuilder";
 
 const plank = { id: "plank", name: "Plank", primaryMuscles: ["abdominals"], equipment: null, imageUrls: [], mediaUrl: null };
+let settingsBody: unknown = [];
 let posted: { name: string; items: Record<string, unknown>[] } | null;
 
 beforeEach(() => {
   posted = null;
+  settingsBody = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       posted = JSON.parse(init.body as string);
       return new Response(JSON.stringify({ id: "x" }), { status: 201 });
     }
+    if (String(url).startsWith("/api/settings")) return new Response(JSON.stringify(settingsBody), { status: 200 });
     return new Response(JSON.stringify(String(url).startsWith("/api/exercises") ? [plank] : []), { status: 200 });
   }));
 });
@@ -52,5 +55,19 @@ describe("TemplateBuilder tracking types", () => {
     await waitFor(() => expect(posted).not.toBeNull());
     expect(posted!.items[0]).toMatchObject({ trackingType: "weighted_reps", reps: 10, weight: 0 });
     expect(posted!.items[0]).not.toHaveProperty("durationSec");
+  });
+});
+
+describe("TemplateBuilder units", () => {
+  it("new items use the unit from settings", async () => {
+    settingsBody = { units: "kg", timezone: "UTC", restDefaultSec: 60, autoRest: false };
+    render(<TemplateBuilder id="new" />);
+    await new Promise((r) => setTimeout(r, 10)); // let the settings response land
+    fireEvent.change(screen.getByLabelText("Workout name"), { target: { value: "Core" } });
+    fireEvent.click(screen.getByText("Add exercise"));
+    fireEvent.click(await screen.findByRole("button", { name: /Plank/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(posted).not.toBeNull());
+    expect(posted!.items[0]).toMatchObject({ unit: "kg" });
   });
 });
