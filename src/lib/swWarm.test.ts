@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clearOfflineShell, warmOfflineShell } from "./swWarm";
+import { clearOfflineShell, warmOfflineData, warmOfflineShell } from "./swWarm";
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 
@@ -54,5 +54,35 @@ describe("clearOfflineShell", () => {
     vi.stubGlobal("navigator", { serviceWorker: { controller: { postMessage: () => { throw new Error("x"); } } } });
     vi.stubGlobal("localStorage", { removeItem: () => { throw new Error("denied"); } });
     expect(() => clearOfflineShell()).not.toThrow();
+  });
+});
+
+describe("warmOfflineData", () => {
+  it("saves the workouts list and their exercise names so Start works offline later", async () => {
+    vi.stubGlobal("navigator", { onLine: true });
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/templates") return Response.json([{ id: "t1", name: "Day A", items: [{ exerciseId: "e1" }, { exerciseId: "e2" }, { exerciseId: "e1" }] }]);
+      if (url.startsWith("/api/exercises?ids=")) return Response.json([{ id: "e1", name: "Bench", primaryMuscles: [], imageUrls: [], mediaUrl: null }]);
+      return new Response("", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await warmOfflineData();
+    expect(JSON.parse(localStorage.getItem("trainme.templates")!)[0].id).toBe("t1");
+    expect(fetchMock).toHaveBeenCalledWith("/api/exercises?ids=e1,e2");
+    expect(JSON.parse(localStorage.getItem("trainme.exerciseLookup")!).e1.name).toBe("Bench");
+  });
+  it("keeps the old copy and never throws when signed out, offline or failing", async () => {
+    localStorage.setItem("trainme.templates", '[{"id":"old"}]');
+    vi.stubGlobal("navigator", { onLine: true });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "Unauthorized" }, { status: 401 })));
+    await expect(warmOfflineData()).resolves.toBeUndefined();
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
+    await expect(warmOfflineData()).resolves.toBeUndefined();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("navigator", { onLine: false });
+    await warmOfflineData();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(localStorage.getItem("trainme.templates")).toBe('[{"id":"old"}]');
   });
 });

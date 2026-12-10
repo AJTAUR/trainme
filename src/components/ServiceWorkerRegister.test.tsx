@@ -17,8 +17,11 @@ describe("ServiceWorkerRegister", () => {
     const register = vi.fn(async () => ({}));
     vi.stubGlobal("navigator", { onLine: true, serviceWorker: { register, ready: Promise.resolve({ active: { postMessage } }) } });
     vi.stubEnv("NODE_ENV", "production");
+    const fetchMock = vi.fn(async () => Response.json([]));
+    vi.stubGlobal("fetch", fetchMock);
     render(<ServiceWorkerRegister />);
     await waitFor(() => expect(postMessage).toHaveBeenCalledWith({ type: "warm" }));
+    expect(fetchMock).toHaveBeenCalledWith("/api/templates"); // the workouts list for an offline Start
   });
   it("does not warm when offline or when registration fails", async () => {
     const postMessage = vi.fn();
