@@ -12,8 +12,9 @@ export class SyncValidationError extends Error {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// Full ISO-8601 date-time with an explicit offset (Z or ±hh:mm).
-const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+// Full ISO-8601 date-time with an explicit offset (Z or ±hh:mm). At most millisecond
+// precision: Date truncates beyond that, which would make distinct updatedAt values tie.
+const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 const STATUSES: readonly SessionStatus[] = ["active", "paused", "completed", "abandoned"];
 const TRACKING: readonly TrackingType[] = ["weighted_reps", "bodyweight_reps", "timed", "distance", "assisted"];

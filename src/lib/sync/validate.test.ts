@@ -81,6 +81,11 @@ describe("parseSyncBatch", () => {
     rejects(c, /startedAt/);
     const d = valid(); d.sets[0].completedAt = "2026-12-01";
     rejects(d, /completedAt/);
+    // more than millisecond precision would silently tie after Date parsing
+    const e = valid(); e.sets[0].updatedAt = "2026-12-01T07:05:00.0001Z";
+    rejects(e, /updatedAt/);
+    const f = valid(); f.sets[0].updatedAt = "2026-12-01T07:05:00.1+02:00";
+    expect(() => parseSyncBatch(f)).not.toThrow();
   });
 
   it("rejects negative reps, non-integer setNumber, huge weight, negative pausedMs", () => {

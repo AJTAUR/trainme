@@ -3,8 +3,9 @@ import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetLocalDbForTests } from "./idb";
 import {
-  clearActiveSession, loadActiveSession, saveSession, saveSessionExercise, saveSet,
+  _testHooks, clearActiveSession, loadActiveSession, saveSession, saveSessionExercise, saveSet,
 } from "./localStore";
+import { flush, pendingBatches, pendingCount } from "./queue";
 import type { SessionExerciseRow, SessionRow, SessionSetRow } from "./types";
 
 const SID = "11111111-1111-4111-8111-111111111111";
@@ -77,5 +78,38 @@ describe("localStore", () => {
     Object.defineProperty(navigator, "storage", { value: undefined, configurable: true });
     await resetLocalDbForTests();
     await expect(loadActiveSession()).resolves.not.toBeUndefined();
+  });
+
+  describe("atomic save + enqueue", () => {
+    it("every save also lands in the pending queue", async () => {
+      await saveSession(session);
+      await saveSessionExercise(exercise);
+      await saveSet(set);
+      expect(await pendingBatches()).toEqual([{ sessions: [session], sessionExercises: [exercise], sets: [set] }]);
+    });
+
+    it("a failure between the active write and the enqueue leaves neither store changed", async () => {
+      await saveSession(session);
+      await saveSessionExercise(exercise);
+      _testHooks.afterActiveWrite = () => { throw new Error("tab killed"); };
+      try {
+        await expect(saveSet(set)).rejects.toThrow("tab killed");
+      } finally {
+        _testHooks.afterActiveWrite = undefined;
+      }
+      expect((await loadActiveSession())?.sets).toEqual([]);
+      expect((await pendingBatches()).flatMap((x) => x.sets)).toEqual([]);
+    });
+
+    it("clearActiveSession after save leaves the data in pending, even if already flushed", async () => {
+      await saveSession(session);
+      await saveSessionExercise(exercise);
+      await saveSet(set);
+      await flush(async () => {});
+      expect(await pendingCount()).toBe(0);
+      await clearActiveSession();
+      expect(await loadActiveSession()).toBeNull();
+      expect(await pendingBatches()).toEqual([{ sessions: [session], sessionExercises: [exercise], sets: [set] }]);
+    });
   });
 });

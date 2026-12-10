@@ -1,40 +1,45 @@
-import { getLocalDb } from "./idb";
+import { chunkBatch, halve, isEmpty, rowCount, subtractPosted } from "./coalesce";
+import { coalesceInto, getLocalDb, notifyEnqueued, onEnqueued, type DeadEntry } from "./idb";
 import type { SyncBatch } from "./types";
 
-type Row = { id: string; updatedAt: string };
-const KINDS = ["sessions", "sessionExercises", "sets"] as const;
+export type { DeadEntry } from "./idb";
 
-const newer = (a: Row, b: Row) => Date.parse(a.updatedAt) > Date.parse(b.updatedAt);
+/** HTTP statuses meaning "this payload will never be accepted": quarantine, don't retry. */
+export const PERMANENT_STATUSES: ReadonlySet<number> = new Set([400, 413, 422]);
 
-/** Merge rows into `base`, keeping the latest `updatedAt` per id (ties keep `base`). */
-function mergeRows<T extends Row>(base: T[], incoming: T[]): T[] {
-  const m = new Map(base.map((r) => [r.id, r]));
-  for (const r of incoming) {
-    const prev = m.get(r.id);
-    if (!prev || newer(r, prev)) m.set(r.id, r);
+/**
+ * Thrown by a `post` callback when the server rejected the batch itself (not a
+ * transient failure). Anything else a `post` throws is treated as retryable
+ * (network errors, 5xx, 429, 401/403).
+ */
+export class PermanentSyncError extends Error {
+  constructor(readonly status: number, detail = "") {
+    super(`sync rejected: HTTP ${status}${detail ? ` ${detail}` : ""}`);
+    this.name = "PermanentSyncError";
   }
-  return [...m.values()];
 }
 
-function mergeBatch(a: SyncBatch, b: SyncBatch): SyncBatch {
-  return {
-    sessions: mergeRows(a.sessions, b.sessions),
-    sessionExercises: mergeRows(a.sessionExercises, b.sessionExercises),
-    sets: mergeRows(a.sets, b.sets),
+export type Post = (b: SyncBatch) => Promise<void>;
+
+/** Production `post`: POST JSON to /api/sync and classify the response. */
+export function createSyncPoster(
+  fetchImpl: (input: string, init?: RequestInit) => Promise<Response> = (i, init) => fetch(i, init),
+  url = "/api/sync",
+): Post {
+  return async (batch) => {
+    const res = await fetchImpl(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(batch),
+      credentials: "same-origin",
+    });
+    if (res.ok && !res.redirected) return;
+    if (PERMANENT_STATUSES.has(res.status)) {
+      throw new PermanentSyncError(res.status, (await res.text().catch(() => "")).slice(0, 500));
+    }
+    throw new Error(`sync failed: HTTP ${res.status}${res.redirected ? " (redirected)" : ""}`);
   };
 }
-
-/** Remove from `stored` exactly the row versions that were posted (same id AND updatedAt). */
-function subtractPosted(stored: SyncBatch, posted: SyncBatch): SyncBatch {
-  const out = {} as SyncBatch;
-  for (const k of KINDS) {
-    const sent = new Map((posted[k] as Row[]).map((r) => [r.id, r.updatedAt]));
-    (out as Record<string, Row[]>)[k] = (stored[k] as Row[]).filter((r) => sent.get(r.id) !== r.updatedAt);
-  }
-  return out;
-}
-
-const isEmpty = (b: SyncBatch) => KINDS.every((k) => b[k].length === 0);
 
 /**
  * Queue a batch for upload. Coalesces into the newest pending entry (latest
@@ -44,10 +49,9 @@ export async function enqueue(batch: SyncBatch): Promise<void> {
   if (isEmpty(batch)) return;
   const db = await getLocalDb();
   const tx = db.transaction("pending", "readwrite");
-  const last = await tx.store.openCursor(null, "prev");
-  if (last) await last.update(mergeBatch(last.value, batch));
-  else await tx.store.add(mergeBatch({ sessions: [], sessionExercises: [], sets: [] }, batch));
+  await coalesceInto(tx.store, batch);
   await tx.done;
+  notifyEnqueued();
 }
 
 /** Pending batches in FIFO order (for diagnostics/tests). */
@@ -56,26 +60,80 @@ export async function pendingBatches(): Promise<SyncBatch[]> {
   return db.getAll("pending");
 }
 
+/** Number of rows not yet accepted by the server ("not synced" indicator). */
+export async function pendingCount(): Promise<number> {
+  return (await pendingBatches()).reduce((n, b) => n + rowCount(b), 0);
+}
+
+/** Rows the server permanently rejected (kept for diagnostics/export). */
+export async function deadEntries(): Promise<DeadEntry[]> {
+  const db = await getLocalDb();
+  return db.getAll("dead");
+}
+
+export async function deadCount(): Promise<number> {
+  return (await deadEntries()).reduce((n, d) => n + rowCount(d.batch), 0);
+}
+
+/** Remove the exact posted row versions from pending entry `key` (rows re-enqueued meanwhile stay). */
+async function ack(key: number, posted: SyncBatch): Promise<void> {
+  const db = await getLocalDb();
+  const tx = db.transaction("pending", "readwrite");
+  const current = await tx.store.get(key);
+  if (current) {
+    const rest = subtractPosted(current, posted);
+    if (isEmpty(rest)) await tx.store.delete(key);
+    else await tx.store.put(rest, key);
+  }
+  await tx.done;
+}
+
+/** Move a rejected row from pending to the dead store, atomically. */
+async function quarantine(key: number, rejected: SyncBatch, err: PermanentSyncError): Promise<void> {
+  const db = await getLocalDb();
+  const tx = db.transaction(["pending", "dead"], "readwrite");
+  const pending = tx.objectStore("pending");
+  const current = await pending.get(key);
+  if (current) {
+    const rest = subtractPosted(current, rejected);
+    if (isEmpty(rest)) await pending.delete(key);
+    else await pending.put(rest, key);
+  }
+  await tx.objectStore("dead").add({ batch: rejected, error: err.message, failedAt: new Date().toISOString() });
+  await tx.done;
+  console.error("[sync] row rejected by server and quarantined", err.message, rejected);
+}
+
+/** Post a chunk; on a permanent rejection bisect until only the bad rows are parked. */
+async function postChunk(key: number, chunk: SyncBatch, post: Post): Promise<void> {
+  try {
+    await post(chunk);
+  } catch (e) {
+    if (!(e instanceof PermanentSyncError)) throw e; // retryable: leave queued
+    if (rowCount(chunk) <= 1) return quarantine(key, chunk, e);
+    const [a, b] = halve(chunk);
+    await postChunk(key, a, post);
+    await postChunk(key, b, post);
+    return;
+  }
+  await ack(key, chunk);
+}
+
 /**
- * Post queued batches in order. A batch is removed only after `post` resolves;
- * rows re-enqueued while it was in flight (different updatedAt or new ids) stay
- * queued. On failure the batch stays queued and the error is rethrown. No timers.
+ * Post queued batches in order, split into server-sized chunks (parents first).
+ * Each chunk is removed only after `post` resolves. A retryable failure stops
+ * the flush, leaves the remainder queued and rethrows. A PermanentSyncError is
+ * bisected: valid rows sync, bad rows move to the dead store, flushing continues.
+ * Schedules no timers.
  */
-export async function flush(post: (b: SyncBatch) => Promise<void>): Promise<void> {
+export async function flush(post: Post): Promise<void> {
   const db = await getLocalDb();
   const keys = await db.getAllKeys("pending");
   for (const key of keys) {
     const batch = await db.get("pending", key);
     if (!batch) continue;
-    if (!isEmpty(batch)) await post(batch); // throws -> batch stays queued
-    const tx = db.transaction("pending", "readwrite");
-    const current = await tx.store.get(key);
-    if (current) {
-      const rest = subtractPosted(current, batch);
-      if (isEmpty(rest)) await tx.store.delete(key);
-      else await tx.store.put(rest, key);
-    }
-    await tx.done;
+    if (isEmpty(batch)) { await ack(key, batch); continue; }
+    for (const chunk of chunkBatch(batch)) await postChunk(key, chunk, post);
   }
 }
 
@@ -90,7 +148,7 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /** `flush` with exponential backoff: waits baseMs, 2*baseMs, ... (capped at maxMs) between attempts. */
 export async function flushWithBackoff(
-  post: (b: SyncBatch) => Promise<void>,
+  post: Post,
   { maxAttempts = 5, baseMs = 1_000, maxMs = 30_000, sleep = defaultSleep }: BackoffOptions = {},
 ): Promise<void> {
   for (let attempt = 1; ; attempt++) {
@@ -104,32 +162,58 @@ export async function flushWithBackoff(
   }
 }
 
+export type AutoFlushOptions = BackoffOptions & {
+  /** Flush immediately when started (if not known to be offline). Default true. */
+  flushOnStart?: boolean;
+  /** Flush after every enqueue / save. Default true. */
+  flushOnEnqueue?: boolean;
+  /** Slow periodic retry while rows are pending. Default 30 s. */
+  intervalMs?: number;
+  setInterval?: (cb: () => void, ms: number) => unknown;
+  clearInterval?: (handle: unknown) => void;
+};
+
 /**
- * Flush on the window `online` event and when the page becomes visible.
- * Overlapping triggers share one run. Returns a stop function.
+ * Keeps the queue draining: flushes on the window `online` event, when the page
+ * becomes visible, after each enqueue, and on a slow periodic tick while rows
+ * are pending (so syncing resumes after backoff gives up). Overlapping triggers
+ * share one run. Returns a stop function.
  */
-export function startAutoFlush(
-  post: (b: SyncBatch) => Promise<void>,
-  opts: BackoffOptions & { flushOnStart?: boolean } = {},
-): () => void {
-  const { flushOnStart = true, ...backoff } = opts;
+export function startAutoFlush(post: Post, opts: AutoFlushOptions = {}): () => void {
+  const {
+    flushOnStart = true, flushOnEnqueue = true, intervalMs = 30_000,
+    setInterval: setIntervalFn = (cb, ms) => globalThis.setInterval(cb, ms),
+    clearInterval: clearIntervalFn = (h) => globalThis.clearInterval(h as ReturnType<typeof setInterval>),
+    ...backoff
+  } = opts;
+  let stopped = false;
   let running: Promise<void> | null = null;
   let again = false;
   const trigger = () => {
+    if (stopped) return;
     if (running) { again = true; return; }
     running = flushWithBackoff(post, backoff)
-      .catch(() => {}) // stays queued; next trigger retries
+      .catch((e) => { console.warn("[sync] flush failed; will retry", e); })
       .finally(() => {
         running = null;
         if (again) { again = false; trigger(); }
       });
   };
   const onVisible = () => { if (document.visibilityState === "visible") trigger(); };
+  const tick = () => {
+    if (stopped || running) return;
+    pendingCount().then((n) => { if (n > 0) trigger(); }).catch(() => {});
+  };
   window.addEventListener("online", trigger);
   document.addEventListener("visibilitychange", onVisible);
+  const unsubscribe = flushOnEnqueue ? onEnqueued(trigger) : () => {};
+  const timer = setIntervalFn(tick, intervalMs);
   if (flushOnStart && (typeof navigator === "undefined" || navigator.onLine !== false)) trigger();
   return () => {
+    stopped = true;
     window.removeEventListener("online", trigger);
     document.removeEventListener("visibilitychange", onVisible);
+    unsubscribe();
+    clearIntervalFn(timer);
   };
 }
