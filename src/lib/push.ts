@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { pushJobs, pushSubscriptions, sessionSets } from "@/db/schema";
 
@@ -79,7 +79,9 @@ async function sendToAll(deps: PushDeps, payload: PushPayload): Promise<SendSumm
   return out;
 }
 
-export type FireSummary = { status: "sent" | "skipped"; reason?: string } & Partial<SendSummary>;
+export type FireSummary = { status: "sent" | "skipped" | "retry"; reason?: string } & Partial<SendSummary>;
+/** After this long past the end time a failed send is no longer retried. */
+const RETRY_WINDOW_MS = 120_000;
 
 /** Fires the alert for a set unless it is missing, sent, cancelled, early or already completed. */
 export async function fireJob(deps: PushDeps, setId: string): Promise<FireSummary> {
@@ -105,6 +107,15 @@ export async function fireJob(deps: PushDeps, setId: string): Promise<FireSummar
   if (claimed.length === 0) return { status: "skipped", reason: "already sent" };
 
   const { sent, removed, failed } = await sendToAll(deps, { title: "Time's up", body: job.label || DEFAULT_LABEL, tag: setId, url: "/workout" });
+  if (sent === 0 && failed > 0) {
+    // Nothing got through (push service 5xx / network): release the claim so QStash can retry.
+    if (deps.now() > job.endsAt.getTime() + RETRY_WINDOW_MS) {
+      await deps.db.update(pushJobs).set({ cancelledAt: new Date(deps.now()) }).where(eq(pushJobs.setId, setId));
+      return { status: "skipped", reason: "expired", sent, removed, failed };
+    }
+    await deps.db.update(pushJobs).set({ sentAt: null }).where(eq(pushJobs.setId, setId));
+    return { status: "retry", sent, removed, failed };
+  }
   return { status: "sent", sent, removed, failed };
 }
 
@@ -124,7 +135,8 @@ export async function handleFire(deps: PushDeps | null, req: Request): Promise<R
   try { setId = (JSON.parse(body) as { setId?: unknown }).setId; } catch { setId = undefined; }
   // Valid but unusable message: 200 so QStash does not retry it.
   if (!isSetId(setId)) return reply(200, { status: "skipped", reason: "bad body" });
-  return reply(200, await fireJob(deps, setId));
+  const summary = await fireJob(deps, setId);
+  return reply(summary.status === "retry" ? 500 : 200, summary);
 }
 
 export async function handleSchedule(deps: PushDeps | null, req: Request): Promise<Response> {
@@ -152,6 +164,10 @@ export async function handleSchedule(deps: PushDeps | null, req: Request): Promi
   }
   const values = { endsAt: new Date(endsAt), qstashMessageId: messageId, label: label?.trim() || null, cancelledAt: null, sentAt: null };
   await deps.db.insert(pushJobs).values({ setId, ...values }).onConflictDoUpdate({ target: pushJobs.setId, set: values });
+  // A concurrent schedule for the same set may have written after us (last writer wins):
+  // our message is then an orphan; cancel it best effort (the stale guard skips it anyway).
+  const [row] = await deps.db.select({ id: pushJobs.qstashMessageId }).from(pushJobs).where(eq(pushJobs.setId, setId));
+  if (row && row.id !== messageId) await cancelMessage(deps, messageId);
   return reply(200, { ok: true });
 }
 
@@ -161,8 +177,12 @@ export async function handleCancel(deps: PushDeps | null, req: Request): Promise
   if (!b || !isSetId(b.setId)) return bad("Invalid setId");
   const [job] = await deps.db.select().from(pushJobs).where(eq(pushJobs.setId, b.setId));
   if (job) {
-    await deps.db.update(pushJobs).set({ cancelledAt: new Date(deps.now()) }).where(eq(pushJobs.setId, b.setId));
-    await cancelMessage(deps, job.qstashMessageId);
+    // Conditional on the row we read: a stale cancel must never cancel a newer schedule.
+    const updated = await deps.db
+      .update(pushJobs).set({ cancelledAt: new Date(deps.now()) })
+      .where(and(eq(pushJobs.setId, b.setId), sql`${pushJobs.qstashMessageId} is not distinct from ${job.qstashMessageId}`))
+      .returning({ setId: pushJobs.setId });
+    if (updated.length > 0) await cancelMessage(deps, job.qstashMessageId);
   }
   return reply(200, { ok: true });
 }
@@ -179,7 +199,12 @@ function parseSubscription(b: Record<string, unknown> | null): StoredSubscriptio
 export async function handleSubscribe(db: Db, req: Request): Promise<Response> {
   const sub = parseSubscription(await readJson(req));
   if (!sub) return bad("Invalid subscription");
-  await db.insert(pushSubscriptions).values(sub).onConflictDoUpdate({ target: pushSubscriptions.endpoint, set: { keys: sub.keys } });
+  try {
+    await db.insert(pushSubscriptions).values(sub).onConflictDoUpdate({ target: pushSubscriptions.endpoint, set: { keys: sub.keys } });
+  } catch {
+    // Driver errors embed query params (endpoint, keys): never surface or log them.
+    return reply(500, { error: "could not save subscription" });
+  }
   return reply(200, { ok: true });
 }
 

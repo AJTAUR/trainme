@@ -48,6 +48,8 @@ export function TimedSetTimer({ setId, setNumber, targetSec, label, onComplete }
   useEffect(() => {
     if (!done || !run || run.endsAt === null) return;
     beep();
+    // App is on screen: the beep is the alert, so drop the push. Hidden/locked pages must keep it.
+    if (typeof document !== "undefined" && document.visibilityState === "visible") onTimedSetCancelled(run.setId);
     storeRun(null);
     // Reaching zero is an external (clock) event: finishing the set here is intended.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -85,7 +87,7 @@ export function TimedSetTimer({ setId, setNumber, targetSec, label, onComplete }
     if (run.endsAt !== null) {
       const r = { ...run, endsAt: now + nextLeft, plannedMs };
       setRun(r);
-      onTimedSetCancelled(setId);
+      // No cancel first: the schedule replaces the old job server-side (a separate cancel could race it).
       onTimedSetStarted(setId, r.endsAt, label);
     } else {
       setRun({ ...run, remainingMs: nextLeft, plannedMs });

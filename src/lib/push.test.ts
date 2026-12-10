@@ -221,6 +221,83 @@ describe("POST /api/push/schedule", () => {
   });
 });
 
+describe("races and retries", () => {
+  const fire = () => json("/api/push/fire", "POST", { setId: SET_ID }, { "upstash-signature": "sig" });
+
+  it("a stale cancel (old message id) leaves a newer job un-cancelled", async () => {
+    await addJob({ qstashMessageId: "msg_2" });
+    // the cancel request read msg_1 earlier; simulate by racing: schedule replaced the row before the cancel update
+    const orig = db.select.bind(db);
+    let first = true;
+    // @ts-expect-error test shim: make the cancel's initial read return the old id
+    db.select = (...a: unknown[]) => {
+      const q = (orig as (...x: unknown[]) => { from: (t: unknown) => { where: (w: unknown) => Promise<unknown[]> } })(...a);
+      if (!first) return q;
+      first = false;
+      return { from: () => ({ where: async () => [{ setId: SET_ID, qstashMessageId: "msg_1", endsAt: new Date(NOW) }] }) } as unknown as typeof q;
+    };
+    expect((await handleCancel(deps, json("/api/push/cancel", "POST", { setId: SET_ID }))).status).toBe(200);
+    db.select = orig as typeof db.select;
+    expect((await db.select().from(pushJobs))[0].cancelledAt).toBeNull();
+    expect(scheduler.cancel).not.toHaveBeenCalled();
+  });
+
+  it("schedule then a late cancel of the previous schedule keeps the job live and fire sends", async () => {
+    await addSub(1);
+    await handleSchedule(deps, json("/api/push/schedule", "POST", { setId: SET_ID, endsAt: NOW + 1000 }));
+    await handleSchedule(deps, json("/api/push/schedule", "POST", { setId: SET_ID, endsAt: NOW + 2000 }));
+    const [job] = await db.select().from(pushJobs);
+    expect(job.qstashMessageId).toBe("msg_2");
+    expect(job.cancelledAt).toBeNull();
+    deps = { ...deps, now: () => NOW + 3000 };
+    await handleFire(deps, fire());
+    expect(sender.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("two schedules in a row leave exactly one live job", async () => {
+    await handleSchedule(deps, json("/api/push/schedule", "POST", { setId: "s", endsAt: NOW + 1000 }));
+    await handleSchedule(deps, json("/api/push/schedule", "POST", { setId: "s", endsAt: NOW + 2000 }));
+    const rows = await db.select().from(pushJobs);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ qstashMessageId: "msg_2", cancelledAt: null });
+    expect(scheduler.cancel).toHaveBeenCalledWith("msg_1");
+  });
+
+  it("send failure with nothing delivered releases the claim and answers 500 (QStash retries)", async () => {
+    await addSub(1); await addJob();
+    sender.send.mockResolvedValue({ statusCode: 503 });
+    expect((await handleFire(deps, fire())).status).toBe(500);
+    expect((await db.select().from(pushJobs))[0].sentAt).toBeNull();
+    sender.send.mockResolvedValue({ statusCode: 201 });
+    expect((await handleFire(deps, fire())).status).toBe(200);
+    expect(sender.send).toHaveBeenCalledTimes(2);
+    expect((await db.select().from(pushJobs))[0].sentAt).not.toBeNull();
+  });
+
+  it("a thrown sender error without a status also retries; past endsAt+120s it stops and expires the job", async () => {
+    await addSub(1); await addJob();
+    sender.send.mockRejectedValue(new Error("net"));
+    expect((await handleFire(deps, fire())).status).toBe(500);
+    deps = { ...deps, now: () => NOW - 1000 + 121_000 };
+    expect((await handleFire(deps, fire())).status).toBe(200);
+    expect((await db.select().from(pushJobs))[0].cancelledAt).not.toBeNull();
+  });
+
+  it("partial success stays claimed", async () => {
+    await addSub(1); await addSub(2); await addJob();
+    sender.send.mockImplementation(async (s: { endpoint: string }) => ({ statusCode: s.endpoint.endsWith("/1") ? 503 : 201 }));
+    expect((await handleFire(deps, fire())).status).toBe(200);
+    expect((await db.select().from(pushJobs))[0].sentAt).not.toBeNull();
+  });
+
+  it("subscribe DB errors answer a generic 500 without leaking the endpoint", async () => {
+    const broken = { insert: () => { throw new Error("params: https://push.example.com/send/1 p1 a1"); } } as unknown as Db;
+    const res = await handleSubscribe(broken, json("/api/push/subscribe", "POST", sub(1)));
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(await res.json())).not.toContain("push.example.com");
+  });
+});
+
 describe("POST /api/push/cancel", () => {
   it("marks cancelledAt and cancels the QStash message", async () => {
     await addJob();
