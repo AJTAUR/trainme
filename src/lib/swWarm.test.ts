@@ -86,3 +86,39 @@ describe("warmOfflineData", () => {
     expect(localStorage.getItem("trainme.templates")).toBe('[{"id":"old"}]');
   });
 });
+
+describe("warmOfflineData and log out", () => {
+  it("a log out while the list is downloading wins: nothing is written afterwards", async () => {
+    vi.stubGlobal("navigator", { onLine: true });
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/templates") { await held; return Response.json([{ id: "t1", name: "A", items: [{ exerciseId: "e1" }] }]); }
+      return Response.json([{ id: "e1", name: "Bench", primaryMuscles: [], imageUrls: [], mediaUrl: null }]);
+    }));
+    const warming = warmOfflineData();
+    clearOfflineShell();
+    release();
+    await warming;
+    expect(localStorage.getItem("trainme.templates")).toBeNull();
+    expect(localStorage.getItem("trainme.exerciseLookup")).toBeNull();
+  });
+  it("a log out while exercise names download removes the list already written", async () => {
+    vi.stubGlobal("navigator", { onLine: true });
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/templates") return Response.json([{ id: "t1", name: "A", items: [{ exerciseId: "e1" }] }]);
+      await held;
+      return Response.json([{ id: "e1", name: "Bench", primaryMuscles: [], imageUrls: [], mediaUrl: null }]);
+    }));
+    const warming = warmOfflineData();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(localStorage.getItem("trainme.templates")).not.toBeNull();
+    clearOfflineShell();
+    release();
+    await warming;
+    expect(localStorage.getItem("trainme.templates")).toBeNull();
+    expect(localStorage.getItem("trainme.exerciseLookup")).toBeNull();
+  });
+});

@@ -9,6 +9,15 @@ import { EXERCISES_KEY, TEMPLATES_KEY, cacheExercises, writeCachedTemplates } fr
  */
 type SwMessage = { type: "warm" | "clear" };
 
+/** Bumped by clearOfflineShell (log out); warmOfflineData drops its result if it changed meanwhile. */
+let logoutGeneration = 0;
+
+function dropOfflineData() {
+  for (const key of [TEMPLATES_KEY, EXERCISES_KEY]) {
+    try { localStorage.removeItem(key); } catch { /* storage unavailable */ }
+  }
+}
+
 function toReadyWorker(msg: SwMessage) {
   try {
     const sw = typeof navigator === "undefined" ? undefined : navigator.serviceWorker;
@@ -25,9 +34,8 @@ export function warmOfflineShell() {
 
 /** Log out hygiene: forget the offline copies of pages and of the workouts list on this phone. */
 export function clearOfflineShell() {
-  for (const key of [TEMPLATES_KEY, EXERCISES_KEY]) {
-    try { localStorage.removeItem(key); } catch { /* storage unavailable */ }
-  }
+  logoutGeneration += 1; // a warmOfflineData() still downloading must not write the list back
+  dropOfflineData();
   try {
     const controller = typeof navigator === "undefined" ? null : navigator.serviceWorker?.controller;
     if (controller) controller.postMessage({ type: "clear" });
@@ -42,19 +50,25 @@ export function clearOfflineShell() {
  */
 export async function warmOfflineData(): Promise<void> {
   if (typeof navigator === "undefined" || !navigator.onLine) return;
+  const gen = logoutGeneration;
+  const loggedOut = () => gen !== logoutGeneration;
   try {
     const res = await fetch("/api/templates");
     if (!res.ok) return;
     const templates = (await res.json()) as Template[];
-    if (!Array.isArray(templates)) return;
+    if (!Array.isArray(templates) || loggedOut()) return;
     writeCachedTemplates(templates);
     const ids = [...new Set(templates.flatMap((t) => (t.items ?? []).map((i) => i.exerciseId)))];
     if (!ids.length) return;
     const ex = await fetch(`/api/exercises?ids=${ids.map(encodeURIComponent).join(",")}`);
+    if (loggedOut()) return;
     if (!ex.ok) return;
     const list = (await ex.json()) as ExerciseSummary[];
+    if (loggedOut()) return;
     cacheExercises(Object.fromEntries(list.map((e) => [e.id, {
       id: e.id, name: e.name, primaryMuscles: e.primaryMuscles, imageUrls: e.imageUrls, mediaUrl: e.mediaUrl,
     }])));
-  } catch { /* offline or signed out: the copy saved earlier stays */ }
+  } catch { /* offline or signed out: the copy saved earlier stays */ } finally {
+    if (loggedOut()) dropOfflineData(); // logged out mid-way: leave nothing behind
+  }
 }

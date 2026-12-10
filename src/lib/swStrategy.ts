@@ -43,7 +43,7 @@ export const PRECACHE_PAGES = ["/workout", "/"];
 
 /** Shown when a page is opened offline and no copy of it was saved yet. Never cached. */
 export const OFFLINE_TEXT =
-  "You're offline. Open TrainMe once with signal, then it works offline. Your workout is saved on this phone.";
+  "Can't reach TrainMe (no signal, or the server is down). Your workout is saved on this phone. Your workout screen works offline; other screens need signal.";
 
 /** Which of `pages` (paths) have no cached copy yet; `cachedUrls` are the cache's full request URLs. */
 export function missingPrecachePages(cachedUrls: string[], pages: string[]): string[] {

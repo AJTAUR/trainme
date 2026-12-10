@@ -16,7 +16,7 @@ const PRECACHE_PAGES = ["/workout", "/"];
 /** On a weak signal, wait this long for the network before showing the cached page. */
 const NAVIGATION_TIMEOUT_MS = 4000;
 const OFFLINE_TEXT =
-  "You're offline. Open TrainMe once with signal, then it works offline. Your workout is saved on this phone.";
+  "Can't reach TrainMe (no signal, or the server is down). Your workout is saved on this phone. Your workout screen works offline; other screens need signal.";
 
 const NEVER_CACHED = ["/api", "/login", "/logout"];
 const STATIC_PREFIXES = ["/_next/static/", "/icons/"];
@@ -69,16 +69,29 @@ function pageKey(url) {
 /** Bumped by a "clear" (log out) so a warm-up already in flight does not put pages back. */
 let generation = 0;
 
-/** Fetches one page and, if it is a good signed-in HTML answer, saves it and the build assets it uses. */
+/**
+ * Fetches one page and, if it is a good signed-in HTML answer, saves the build assets it uses and
+ * then the page. All or nothing: if any asset fails (signal dropped, worker cut off) the page is not
+ * saved, so it is not counted as warmed and the next good navigation or "warm" message retries.
+ */
 async function cachePage(cache, page) {
   const gen = generation;
   const res = await fetch(page, { credentials: "same-origin" });
   if (!shouldCache(responseInfo(res), "navigate")) return false; // redirected to /login, error, not HTML
   const html = await res.clone().text();
-  if (gen !== generation) return false;
-  await cache.put(pageKey(page), res);
   const assets = [...new Set(html.match(/\/_next\/static\/[^"'\s<>()\\]+/g) || [])];
-  await Promise.all(assets.map((a) => cache.add(a).catch(() => undefined)));
+  try {
+    await Promise.all(assets.map(async (a) => { if (!(await cache.match(a))) await cache.add(a); }));
+  } catch {
+    return false;
+  }
+  if (gen !== generation) return false;
+  const key = pageKey(page);
+  await cache.put(key, res);
+  if (gen !== generation) { // logged out while it was being stored
+    await cache.delete(key).catch(() => undefined);
+    return false;
+  }
   return true;
 }
 
@@ -128,9 +141,13 @@ function offlineResponse() {
 <meta name="color-scheme" content="dark"><title>TrainMe: offline</title>
 <style>html,body{margin:0;min-height:100%;background:#0f172a;color:#f1f5f9;font:16px/1.5 -apple-system,system-ui,sans-serif}
 main{max-width:28rem;margin:0 auto;padding:max(2rem,env(safe-area-inset-top)) 1.5rem 2rem}
-button{min-height:2.75rem;padding:0 1.25rem;border:0;border-radius:.5rem;background:#fff;color:#0f172a;font:600 1rem system-ui,sans-serif}</style>
+nav{display:grid;gap:.75rem;margin-top:1.5rem}
+button,a{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:2.75rem;padding:0 1.25rem;border-radius:.5rem;font:600 1rem system-ui,sans-serif;text-decoration:none}
+button{border:1px solid #475569;background:transparent;color:#f1f5f9}
+a{border:1px solid #475569;color:#f1f5f9}a.primary{border:0;background:#fff;color:#0f172a}</style>
 </head><body><main><h1>TrainMe</h1><p>${OFFLINE_TEXT}</p>
-<button type="button" onclick="location.reload()">Reload</button></main></body></html>`;
+<nav><button type="button" onclick="location.reload()">Reload</button>
+<a class="primary" href="/workout">Back to your workout</a><a href="/">Home</a></nav></main></body></html>`;
   return new Response(body, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 

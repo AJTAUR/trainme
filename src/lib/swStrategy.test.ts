@@ -20,6 +20,7 @@ type SwExports = Pick<typeof ts, "classify" | "shouldCache" | "missingPrecachePa
 /** Runs public/sw.js in a sandbox with a fake `self`, `caches` and `fetch`. */
 function loadServiceWorker(fetchImpl: (input: unknown, init?: RequestInit) => Promise<Response>) {
   const handlers: Record<string, Handler> = {};
+  const fetchSpy = vi.fn(fetchImpl);
   const opened = new Map<string, FakeCache>();
   const keyOf = (req: unknown) => new URL(typeof req === "string" ? req : (req as { url: string }).url, ORIGIN).href;
   const makeCache = (): FakeCache => {
@@ -28,7 +29,12 @@ function loadServiceWorker(fetchImpl: (input: unknown, init?: RequestInit) => Pr
       store,
       match: async (req: unknown) => store.get(keyOf(req))?.clone(),
       put: async (req: unknown, res: Response) => { store.set(keyOf(req), res); },
-      add: async (req: unknown) => { const res = await fetchImpl(req); if (res.ok) store.set(keyOf(req), res); },
+      // Like the real Cache.add: rejects on a failed fetch or a non-ok answer.
+      add: async (req: unknown) => {
+        const res = await fetchSpy(req);
+        if (!res.ok) throw new TypeError("bad status");
+        store.set(keyOf(req), res);
+      },
       keys: async () => [...store.keys()].map((url) => ({ url })),
       delete: async (req: unknown) => store.delete(keyOf(req)),
     };
@@ -45,7 +51,6 @@ function loadServiceWorker(fetchImpl: (input: unknown, init?: RequestInit) => Pr
     clients: { claim: vi.fn(async () => undefined), matchAll: vi.fn(async () => []), openWindow: vi.fn() },
     registration: { scope: `${ORIGIN}/`, showNotification: vi.fn(async () => undefined) },
   };
-  const fetchSpy = vi.fn(fetchImpl);
   const exported = new Function(
     "self", "caches", "fetch",
     `${SW_SOURCE}\n;return { classify, shouldCache, missingPrecachePages, messageType, CACHE_NAME, PRECACHE_PAGES, OFFLINE_TEXT };`,
@@ -393,10 +398,14 @@ describe("public/sw.js offline page", () => {
     expect(res!.status).toBe(200);
     expect(res!.headers.get("content-type")).toMatch(/text\/html/);
     const body = await res!.text();
-    expect(body).toContain("You're offline. Open TrainMe once with signal, then it works offline. Your workout is saved on this phone.");
+    expect(body).toContain("Can't reach TrainMe (no signal, or the server is down). Your workout is saved on this phone. Your workout screen works offline; other screens need signal.");
     expect(body).toMatch(/<button[^>]*>Reload<\/button>/);
+    // Not a dead end in the Home Screen app (no back button): both links lead to saved pages.
+    expect(body).toMatch(/<a [^>]*href="\/workout"[^>]*>Back to your workout<\/a>/);
+    expect(body).toMatch(/<a [^>]*href="\/"[^>]*>Home<\/a>/);
+    expect(body).toMatch(/min-height:\s*2\.75rem/); // 44px tap targets
     expect(body).toMatch(/background:\s*#0f172a/);
-    expect(sw.OFFLINE_TEXT).toBe("You're offline. Open TrainMe once with signal, then it works offline. Your workout is saved on this phone.");
+    expect(sw.OFFLINE_TEXT).toBe("Can't reach TrainMe (no signal, or the server is down). Your workout is saved on this phone. Your workout screen works offline; other screens need signal.");
     expect([...(sw.pageCache()?.store.keys() ?? [])]).toEqual([]);
   });
 
@@ -407,5 +416,76 @@ describe("public/sw.js offline page", () => {
     online = false;
     expect(await (await dispatchFetch(sw, req("/workout", "navigate")))!.text()).toContain("workout");
     expect(await (await dispatchFetch(sw, req("/workout", "navigate")))!.text()).not.toContain(sw.OFFLINE_TEXT);
+  });
+});
+
+describe("public/sw.js warm-up is all or nothing", () => {
+  const chunk = `${ORIGIN}/_next/static/chunks/workout-1.js`;
+
+  it("a page whose build asset failed is not cached (nor marked warmed) and is retried on the next navigation", async () => {
+    let assetOk = false;
+    const sw = loadServiceWorker(signedInServer({
+      answer: (p) => { if (p === "/_next/static/chunks/workout-1.js" && !assetOk) throw new TypeError("signal dropped"); return undefined; },
+    }));
+    await dispatchFetch(sw, req("/", "navigate"));
+    expect(sw.pageCache()!.store.has(`${ORIGIN}/workout`)).toBe(false);
+    assetOk = true;
+    await dispatchFetch(sw, req("/", "navigate"));
+    expect(sw.pageCache()!.store.has(`${ORIGIN}/workout`)).toBe(true);
+    expect(sw.pageCache()!.store.has(chunk)).toBe(true);
+  });
+
+  it("a non-ok asset answer also keeps the page out", async () => {
+    const sw = loadServiceWorker(signedInServer({
+      answer: (p) => (p === "/_next/static/chunks/workout-1.js" ? new Response("gone", { status: 404 }) : undefined),
+    }));
+    await dispatchFetch(sw, req("/", "navigate"));
+    expect(sw.pageCache()!.store.has(`${ORIGIN}/workout`)).toBe(false);
+  });
+
+  it("assets already cached are not fetched again", async () => {
+    const sw = loadServiceWorker(signedInServer());
+    await (await sw.caches.open(sw.CACHE_NAME)).put(chunk, new Response("asset"));
+    await dispatchFetch(sw, req("/", "navigate"));
+    expect(sw.fetchedPaths()).not.toContain("/_next/static/chunks/workout-1.js");
+    expect(sw.pageCache()!.store.has(`${ORIGIN}/workout`)).toBe(true);
+  });
+
+  it("a clear during the asset download keeps the page out", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    const client = { id: "c1", url: `${ORIGIN}/` };
+    const sw = loadServiceWorker(signedInServer({
+      answer: (p) => (p === "/_next/static/chunks/workout-1.js" ? (held.then(() => undefined) as never) : undefined),
+    }));
+    // The fake server answers synchronously; hold the asset by wrapping fetch for that one path.
+    const inner = sw.fetchSpy.getMockImplementation()!;
+    sw.fetchSpy.mockImplementation(async (input: unknown, init?: RequestInit) => {
+      if (pathOf(input) === "/_next/static/chunks/workout-1.js") await held;
+      return inner(input, init);
+    });
+    const nav = dispatchFetch(sw, req("/", "navigate"));
+    await new Promise((r) => setTimeout(r, 10));
+    await dispatchMessage(sw, { type: "clear" }, client);
+    release();
+    await nav;
+    expect(sw.pageCache()!.store.has(`${ORIGIN}/workout`)).toBe(false);
+  });
+
+  it("a clear that lands while the page is being stored removes it again", async () => {
+    const client = { id: "c1", url: `${ORIGIN}/` };
+    const sw = loadServiceWorker(signedInServer());
+    const cache = (await sw.caches.open(sw.CACHE_NAME)) as FakeCache;
+    const put = cache.put;
+    cache.put = async (r: unknown, res: Response) => {
+      if (pathOf(r) === "/workout") {
+        void dispatchMessage(sw, { type: "clear" }, client); // logout lists the keys before this put lands
+        await new Promise((t) => setTimeout(t, 5));
+      }
+      return put(r, res);
+    };
+    await dispatchFetch(sw, req("/", "navigate"));
+    await new Promise((t) => setTimeout(t, 10));
+    expect(cache.store.has(`${ORIGIN}/workout`)).toBe(false);
   });
 });
