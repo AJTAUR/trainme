@@ -1,4 +1,5 @@
-import type { ExerciseSnapshot, WeightUnit } from "@/db/schema";
+import type { ExerciseSnapshot, TrackingType, WeightUnit } from "@/db/schema";
+import { itemWithType, type UiTrackingType } from "@/lib/templateItemDefaults";
 import type { ExerciseSummary } from "@/lib/exerciseSearch";
 import type { ActiveWorkout, SessionExerciseRow, SessionSetRow, SyncBatch } from "@/lib/sync/types";
 import type { TemplateItem } from "@/lib/templates";
@@ -21,6 +22,8 @@ export type ExerciseInfo = Pick<ExerciseSummary, "id" | "name" | "primaryMuscles
 export type ExerciseLookup = Record<string, ExerciseInfo | undefined>;
 export type TemplateLike = { id: string; name: string; items: TemplateItem[] };
 export type IdOptions = { newId?: () => string };
+/** `trackingType`: what the new exercise is tracked as (default: keep the old row's type). */
+export type SwapOptions = IdOptions & { trackingType?: TrackingType };
 export type SetPatch = { actualReps?: number | null; actualWeight?: number | null; durationSec?: number | null };
 
 /** One logged set of a past session (input/output of previousPerformance and the last-sets API). */
@@ -111,6 +114,8 @@ export function startSession(
     exercises: rows,
     sets,
     templateName: template.name,
+    templateId: template.id,
+    templateExerciseIds: template.items.map((i) => i.exerciseId),
     pausedAt: null,
   };
 }
@@ -196,28 +201,34 @@ export function currentExerciseAt(w: ActiveWorkout, position: number): SessionEx
  *   (history stays truthful); a NEW row at the same position takes the new snapshot,
  *   `replacedFrom` = old exercise id and the old tracking type, and the uncompleted
  *   sets MOVE to it (same set ids, renumbered from 1, actuals cleared, targets kept).
+ * - `opts.trackingType` different from the old type (e.g. a plank swapped for a lift):
+ *   the swapped/new row takes that type and the uncompleted sets get its default
+ *   targets (templateItemDefaults: timed 30 s; bodyweight 10 reps; weighted 10 reps
+ *   at 0 in the sets' unit). Completed sets are never touched.
  */
 export function swapExercise(
-  w: ActiveWorkout, position: number, newExercise: ExerciseInfo, now: Date, opts: IdOptions = {},
+  w: ActiveWorkout, position: number, newExercise: ExerciseInfo, now: Date, opts: SwapOptions = {},
 ): ActiveWorkout {
   if (!isOpen(w)) return w;
   const e = currentExerciseAt(w, position);
   if (!e) return w;
   const oldId = e.snapshot.exerciseId ?? e.snapshot.name;
-  const snapshot = snapshotOf(newExercise, e.snapshot.targetDurationSec);
   const mine = setsFor(w, e.id);
+  const trackingType = opts.trackingType ?? e.trackingType;
+  const defaults = trackingType === e.trackingType
+    ? null
+    : itemWithType(newExercise.id, trackingType as UiTrackingType, mine[0]?.unit ?? "lb");
+  const targets = defaults && { targetReps: defaults.reps ?? null, targetWeight: defaults.weight ?? null };
+  const snapshot = snapshotOf(newExercise, defaults ? defaults.durationSec : e.snapshot.targetDurationSec);
   const clear = (s: SessionSetRow, sessionExerciseId: string, setNumber: number): SessionSetRow => {
-    const same = s.sessionExerciseId === sessionExerciseId && s.setNumber === setNumber
-      && s.actualReps === null && s.actualWeight === null && s.durationSec === null;
-    return same ? s : {
-      ...s, sessionExerciseId, setNumber, actualReps: null, actualWeight: null, durationSec: null,
-      updatedAt: bump(s.updatedAt, now),
-    };
+    const next = { ...s, sessionExerciseId, setNumber, actualReps: null, actualWeight: null, durationSec: null, ...targets };
+    const same = (Object.keys(next) as (keyof SessionSetRow)[]).every((k) => next[k] === s[k]);
+    return same ? s : { ...next, updatedAt: bump(s.updatedAt, now) };
   };
 
   if (!mine.some((s) => s.completedAt !== null)) {
     const swapped: SessionExerciseRow = {
-      ...e, snapshot, replacedFrom: e.replacedFrom ?? oldId, updatedAt: bump(e.updatedAt, now),
+      ...e, snapshot, trackingType, replacedFrom: e.replacedFrom ?? oldId, updatedAt: bump(e.updatedAt, now),
     };
     const cleared = new Map(mine.map((s) => [s.id, clear(s, e.id, s.setNumber)]));
     return {
@@ -229,7 +240,7 @@ export function swapExercise(
 
   const newId = opts.newId ?? defaultId;
   const row: SessionExerciseRow = {
-    id: newId(), sessionId: e.sessionId, position, snapshot, trackingType: e.trackingType,
+    id: newId(), sessionId: e.sessionId, position, snapshot, trackingType,
     replacedFrom: oldId, updatedAt: bump(e.updatedAt, now),
   };
   const pending = mine.filter((s) => s.completedAt === null);
@@ -237,7 +248,8 @@ export function swapExercise(
   const sets = w.sets.map((s) => moved.get(s.id) ?? s);
   if (!pending.length) {
     // Every set was done: give the new exercise one planned set with the same targets.
-    sets.push(plannedSet(newId(), row.id, 1, mine[mine.length - 1], row.updatedAt));
+    const last = mine[mine.length - 1];
+    sets.push(plannedSet(newId(), row.id, 1, targets ? { ...targets, unit: last.unit } : last, row.updatedAt));
   }
   return { ...w, exercises: [...w.exercises, row], sets };
 }

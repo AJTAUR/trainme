@@ -4,14 +4,15 @@ import { useEffect, useState } from "react";
 import type { ActiveWorkout } from "@/lib/sync/types";
 import { adjust } from "@/lib/timer";
 import type { LastSet } from "@/lib/workout/lastSets";
+import { updateTemplateAfterSwap } from "@/lib/workout/templateSwap";
 import {
   abandon, addSet, currentExerciseAt, editSet, finish, logSet, loggedSetCount, orderedExercises, pauseSession,
-  resumeSession, setsFor, swapExercise, undoSet, type SetPatch,
+  resumeSession, setsFor, swapExercise, undoSet, type ExerciseInfo, type SetPatch,
 } from "@/lib/workout/session";
 import { ExercisePanel } from "./ExercisePanel";
 import { FinishBar } from "./FinishBar";
 import { RestTimer } from "./RestTimer";
-import { SwapSheet } from "./SwapSheet";
+import { SwapSheet, type SwapChoice } from "./SwapSheet";
 import { SyncStatusChip } from "./SyncStatusChip";
 
 const doneLabel = (n: number) => `${n} ${n === 1 ? "set" : "sets"} done`;
@@ -53,6 +54,7 @@ type Props = {
 export function Runner({ workout, apply, storageFailed, wake, restDefaultSec, autoRest, onEnded }: Props) {
   const [swapping, setSwapping] = useState<number | null>(null);
   const [rest, setRest] = useState<{ endsAt: number } | null>(null);
+  const [templateNote, setTemplateNote] = useState<{ ok: boolean; text: string } | null>(null);
   const exercises = orderedExercises(workout);
   const lastSets = useLastSets(exercises.map((e) => e.snapshot.exerciseId).filter((x): x is string => !!x));
   const paused = workout.session.status === "paused";
@@ -65,6 +67,24 @@ export function Runner({ workout, apply, storageFailed, wake, restDefaultSec, au
   const end = (fn: (w: ActiveWorkout, now: Date) => ActiveWorkout) => {
     const done = apply((w) => fn(w, new Date()));
     if (done) onEnded(done);
+  };
+
+  const swap = (position: number, ex: ExerciseInfo, choice: SwapChoice) => {
+    const before = currentExerciseAt(workout, position);
+    apply((w) => swapExercise(w, position, ex, new Date(), { trackingType: choice.trackingType }));
+    setSwapping(null);
+    setTemplateNote(null);
+    const templateId = workout.templateId;
+    if (!choice.updateTemplate || !templateId || !before) return;
+    // Never blocks the swap: the workout already changed; this only reports the outcome.
+    updateTemplateAfterSwap(templateId, position, workout.templateExerciseIds?.[position], ex.id, choice.trackingType)
+      .then(() => {
+        apply((w) => ({
+          ...w, templateExerciseIds: (w.templateExerciseIds ?? []).map((id, i) => (i === position ? ex.id : id)),
+        }));
+        setTemplateNote({ ok: true, text: "Saved workout updated." });
+      })
+      .catch((err: unknown) => setTemplateNote({ ok: false, text: err instanceof Error ? err.message : "Saved workout not updated." }));
   };
 
   return (
@@ -84,6 +104,11 @@ export function Runner({ workout, apply, storageFailed, wake, restDefaultSec, au
             <span>{wake.warning}</span>
             <span className="font-semibold underline">Tap to keep screen on</span>
           </button>
+        )}
+        {templateNote && (
+          <p role={templateNote.ok ? "status" : "alert"} className={`rounded-lg p-3 text-sm ${templateNote.ok ? "bg-slate-800 text-slate-200" : "bg-red-900 text-red-50"}`}>
+            {templateNote.text}
+          </p>
         )}
         {storageFailed && (
           <p role="alert" className="rounded-lg bg-red-900 p-3 text-sm font-semibold text-red-50">
@@ -134,11 +159,10 @@ export function Runner({ workout, apply, storageFailed, wake, restDefaultSec, au
       {swapTarget && (
         <SwapSheet
           currentName={swapTarget.snapshot.name}
+          currentType={swapTarget.trackingType}
+          canUpdateTemplate={!!workout.templateId}
           onClose={() => setSwapping(null)}
-          onPick={(ex) => {
-            apply((w) => swapExercise(w, swapTarget.position, ex, new Date()));
-            setSwapping(null);
-          }}
+          onPick={(ex, choice) => swap(swapTarget.position, ex, choice)}
         />
       )}
     </div>

@@ -230,6 +230,64 @@ describe("swapExercise", () => {
     const w = start();
     expect(swapExercise(w, 42, BANK.db_fly, at(MIN))).toBe(w);
   });
+
+  it("timed -> weighted with no completed sets switches in place with rep/weight targets", () => {
+    const w = start();
+    const plank = exAt(w, 2);
+    const swapped = swapExercise(w, 2, BANK.bench, at(MIN), { trackingType: "weighted_reps" });
+    const e = currentAt(swapped, 2);
+    expect(e.id).toBe(plank.id);
+    expect(e.trackingType).toBe("weighted_reps");
+    expect(e.snapshot.targetDurationSec).toBeUndefined();
+    const sets = setsOf(swapped, 2);
+    expect(sets).toHaveLength(2);
+    for (const s of sets) expect(s).toMatchObject({ targetReps: 10, targetWeight: 0, unit: "lb", durationSec: null, completedAt: null });
+    expectMonotonic(w, swapped);
+    expect(diffWorkout(w, swapped).sets.map((x) => x.id).sort()).toEqual(sets.map((x) => x.id).sort());
+  });
+
+  it("weighted -> timed gets a 30 s target and no reps/weight; -> bodyweight gets 10 reps and no weight", () => {
+    const w = start();
+    const timed = swapExercise(w, 0, BANK.plank, at(MIN), { trackingType: "timed" });
+    expect(currentAt(timed, 0)).toMatchObject({ trackingType: "timed", snapshot: { targetDurationSec: 30 } });
+    for (const s of setsOf(timed, 0)) expect(s).toMatchObject({ targetReps: null, targetWeight: null });
+    const bw = swapExercise(w, 1, ex("pullup", "Pull-up"), at(MIN), { trackingType: "bodyweight_reps" });
+    expect(currentAt(bw, 1).trackingType).toBe("bodyweight_reps");
+    for (const s of setsOf(bw, 1)) expect(s).toMatchObject({ targetReps: 10, targetWeight: null, unit: "kg" });
+  });
+
+  it("type change with completed sets: the new row has the new type, the old row and its done sets are untouched", () => {
+    let w = start();
+    const plank = exAt(w, 2);
+    w = logSet(w, plank.id, { durationSec: 40 }, at(MIN));
+    const prev = w;
+    const swapped = swapExercise(w, 2, BANK.bench, at(2 * MIN), { trackingType: "weighted_reps", newId: () => "88888888-8888-4888-8888-888888888888" });
+    expect(swapped.exercises.find((x) => x.id === plank.id)).toEqual(plank);
+    expect(swapped.sets.filter((x) => x.sessionExerciseId === plank.id)).toEqual([setsOf(prev, 2)[0]]);
+    const e = currentAt(swapped, 2);
+    expect(e).toMatchObject({ id: "88888888-8888-4888-8888-888888888888", trackingType: "weighted_reps", replacedFrom: "plank" });
+    expect(e.snapshot.targetDurationSec).toBeUndefined();
+    const moved = swapped.sets.filter((x) => x.sessionExerciseId === e.id);
+    expect(moved).toHaveLength(1);
+    expect(moved[0]).toMatchObject({ setNumber: 1, targetReps: 10, targetWeight: 0, completedAt: null });
+  });
+
+  it("same tracking type passed explicitly keeps the old targets", () => {
+    const w = start();
+    const swapped = swapExercise(w, 0, BANK.db_fly, at(MIN), { trackingType: "weighted_reps" });
+    for (const s of setsOf(swapped, 0)) expect(s).toMatchObject({ targetReps: 8, targetWeight: 135 });
+  });
+});
+
+describe("template link (local only)", () => {
+  it("startSession remembers the template id and its exercise ids by position, and nothing of it is synced", () => {
+    const w = start();
+    expect(w.templateId).toBe("t1");
+    expect(w.templateExerciseIds).toEqual(["bench", "row", "plank", "cable_fly"]);
+    const batch = JSON.stringify(diffWorkout(null, w));
+    expect(batch).not.toContain("templateId");
+    expect(batch).not.toContain("templateExerciseIds");
+  });
 });
 
 describe("pause / resume", () => {

@@ -56,6 +56,10 @@ export type ActiveWorkout = {
   sets: SessionSetRow[];
   /** Local-only (never synced): template name shown in the runner header. */
   templateName?: string;
+  /** Local-only (never synced): the template this workout was started from. */
+  templateId?: string;
+  /** Local-only (never synced): that template's exercise ids by position, as they were at start. */
+  templateExerciseIds?: string[];
   /** Local-only (never synced): when the current pause began (ISO), null when running. */
   pausedAt?: string | null;
 };

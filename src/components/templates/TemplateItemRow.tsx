@@ -4,13 +4,9 @@ import { ExerciseMedia } from "@/components/ExerciseMedia";
 import type { ExerciseSummary } from "@/lib/exerciseSearch";
 import { parseWeightInput } from "@/lib/units";
 import type { TemplateItem } from "@/lib/templates";
-import { itemWithType, type UiTrackingType } from "@/lib/templateItemDefaults";
+import { itemWithType, TRACKING_OPTIONS } from "@/lib/templateItemDefaults";
 
-const TYPES: { value: UiTrackingType; label: string }[] = [
-  { value: "weighted_reps", label: "Weighted" },
-  { value: "bodyweight_reps", label: "Bodyweight" },
-  { value: "timed", label: "Timed" },
-];
+const TYPES = TRACKING_OPTIONS;
 
 const btn = "min-h-11 min-w-11 rounded-lg border border-slate-600 text-lg disabled:opacity-40";
 const field = "min-h-11 w-20 rounded-lg border border-slate-600 bg-slate-800 px-2 text-center text-base";

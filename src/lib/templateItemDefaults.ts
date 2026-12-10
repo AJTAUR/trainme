@@ -3,6 +3,13 @@ import type { Unit } from "./units";
 
 export type UiTrackingType = "weighted_reps" | "bodyweight_reps" | "timed";
 
+/** The three tracking types offered in the UI (template builder, swap sheet). */
+export const TRACKING_OPTIONS: { value: UiTrackingType; label: string }[] = [
+  { value: "weighted_reps", label: "Weighted" },
+  { value: "bodyweight_reps", label: "Bodyweight" },
+  { value: "timed", label: "Timed" },
+];
+
 /** Builds an item with type-appropriate defaults, clearing fields that do not apply. */
 export function itemWithType(exerciseId: string, trackingType: UiTrackingType, unit: Unit, sets = 3): TemplateItem {
   const base = { exerciseId, trackingType, sets, unit };

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import type { ActiveWorkout } from "@/lib/sync/types";
 import { logSet, startSession, swapExercise } from "@/lib/workout/session";
@@ -35,9 +35,23 @@ function Harness({ initial }: { initial: ActiveWorkout }) {
   );
 }
 
+const savedTemplate = { id: "t", name: "Push", items: template.items };
+let putBodies: unknown[] = [];
+let putStatus = 200;
+
 beforeEach(() => {
   localStorage.clear();
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+  putBodies = [];
+  putStatus = 200;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).startsWith("/api/exercises")) {
+      return Response.json([{ id: "db_bench", name: "Dumbbell Bench", primaryMuscles: ["chest"], equipment: "dumbbell", imageUrls: [], mediaUrl: null }]);
+    }
+    if (String(url) === "/api/templates/t" && init?.method === "PUT") {
+      putBodies.push(JSON.parse(String(init.body)));
+      return putStatus === 200 ? Response.json(savedTemplate) : Response.json({ error: "boom" }, { status: putStatus });
+    }
+    if (String(url) === "/api/templates") return Response.json([savedTemplate]);
     const body = String(url).includes("exerciseId=bench")
       ? [{ setNumber: 1, actualReps: 12, actualWeight: 25, unit: "lb", durationSec: null }, { setNumber: 2, actualReps: 12, actualWeight: 25, unit: "lb", durationSec: null }]
       : [];
@@ -114,5 +128,41 @@ describe("Runner", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo set 1" }));
     expect(latest.sets.filter((s) => s.completedAt)).toHaveLength(0);
     expect(screen.getByRole("button", { name: "Complete set 1" })).toBeInTheDocument();
+  });
+
+  it("swap: the tracking type defaults to the old one and can be changed (plank -> weighted lift gets reps/weight)", async () => {
+    render(<Harness initial={startSession(template, lookup, new Date(), "UTC")} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Swap" })[1]); // Plank
+    const group = screen.getByRole("group", { name: "Track as" });
+    expect(within(group).getByRole("button", { name: "Timed" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(group).getByRole("button", { name: "Weighted" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Dumbbell Bench/ }));
+    const row = latest.exercises.find((e) => e.position === 1)!;
+    expect(row).toMatchObject({ trackingType: "weighted_reps", snapshot: { exerciseId: "db_bench" } });
+    expect(latest.sets.filter((x) => x.sessionExerciseId === row.id)[0]).toMatchObject({ targetReps: 10, targetWeight: 0 });
+    expect(screen.getByRole("heading", { name: "Dumbbell Bench" })).toBeInTheDocument();
+    expect(putBodies).toHaveLength(0); // saved workout untouched by default
+  });
+
+  it("swap with 'Also change this exercise in my saved workout' PUTs the template with only that item replaced", async () => {
+    render(<Harness initial={startSession(template, lookup, new Date(), "UTC")} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Swap" })[0]); // Bench
+    const box = screen.getByRole("checkbox", { name: "Also change this exercise in my saved workout" });
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    fireEvent.click(await screen.findByRole("button", { name: /Dumbbell Bench/ }));
+    await waitFor(() => expect(putBodies).toHaveLength(1));
+    expect(putBodies[0]).toEqual({ name: "Push", items: [{ ...template.items[0], exerciseId: "db_bench" }, template.items[1]] });
+    expect(await screen.findByText("Saved workout updated.")).toBeInTheDocument();
+  });
+
+  it("a failed saved-workout update shows an error but the swap stays", async () => {
+    putStatus = 500;
+    render(<Harness initial={startSession(template, lookup, new Date(), "UTC")} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Swap" })[0]);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Also change this exercise in my saved workout" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Dumbbell Bench/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Saved workout not updated/);
+    expect(latest.exercises.find((e) => e.position === 0)!.snapshot.exerciseId).toBe("db_bench");
   });
 });
