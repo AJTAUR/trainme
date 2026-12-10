@@ -1,3 +1,5 @@
+import HistoryScreen from "@/components/history/HistoryScreen";
+
 export default function Page() {
-  return <h1 className="text-xl font-semibold">History</h1>;
+  return <HistoryScreen />;
 }

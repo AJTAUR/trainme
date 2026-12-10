@@ -1,0 +1,85 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import HomeScreen from "./HomeScreen";
+
+const TODAY = "2026-12-10"; // Thursday (4)
+const streak = { current: 2, longest: 5, total: 9, daysSinceLastMiss: null, bonus: 0 };
+type Setup = { versions?: { effectiveFrom: string; weekdays: number[] }[]; overrides?: { date: string; scheduled: boolean }[]; sessions?: unknown[]; templates?: unknown[] };
+let calls: { url: string; init?: RequestInit }[];
+
+function mock({ versions = [{ effectiveFrom: "2026-12-01", weekdays: [4] }], overrides = [], sessions = [], templates = [{ id: "t1", name: "A", items: [] }] }: Setup) {
+  calls = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    calls.push({ url, init });
+    const body = url.startsWith("/api/schedule") ? { versions, overrides, today: TODAY, timezone: "UTC" }
+      : url.startsWith("/api/streak") ? streak
+      : url.startsWith("/api/sessions") ? sessions
+      : templates;
+    return { ok: true, status: 200, json: async () => body } as Response;
+  }));
+}
+beforeEach(() => localStorage.clear());
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe("HomeScreen", () => {
+  it("scheduled and not done: big Start linking straight to the only template", async () => {
+    mock({});
+    render(<HomeScreen />);
+    const link = await screen.findByRole("link", { name: /start workout/i });
+    expect(link.getAttribute("href")).toBe("/workout?start=t1");
+    expect(screen.getByText(/current/i)).toBeTruthy();
+  });
+
+  it("several templates: Start links to /workout", async () => {
+    mock({ templates: [{ id: "a", name: "A", items: [] }, { id: "b", name: "B", items: [] }] });
+    render(<HomeScreen />);
+    expect((await screen.findByRole("link", { name: /start workout/i })).getAttribute("href")).toBe("/workout");
+  });
+
+  it("completed today shows Done and no Start", async () => {
+    mock({ sessions: [{ id: "s", status: "completed", startedAt: "2026-12-10T08:00:00.000Z", endedAt: "2026-12-10T09:00:00.000Z", pausedMs: 0, timezone: "UTC", durationMs: 3600000, setCount: 9, exerciseNames: ["Squat"] }] });
+    render(<HomeScreen />);
+    expect(await screen.findByText(/workout done/i)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /start workout/i })).toBeNull();
+  });
+
+  it("rest day shows Rest day and Train anyway", async () => {
+    mock({ versions: [{ effectiveFrom: "2026-12-01", weekdays: [1] }] });
+    render(<HomeScreen />);
+    expect(await screen.findByText(/rest day/i)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /train anyway/i }).getAttribute("href")).toBe("/workout?start=t1");
+  });
+
+  it("no schedule yet: first-run prompt with nothing preselected, no streak", async () => {
+    mock({ versions: [] });
+    render(<HomeScreen />);
+    expect(await screen.findByText(/choose your workout days/i)).toBeTruthy();
+    for (const b of screen.getAllByRole("button", { name: /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$/ })) {
+      expect(b.getAttribute("aria-pressed")).toBe("false");
+    }
+    expect(screen.queryByText(/current/i)).toBeNull();
+  });
+
+  it("weekly days editor posts the selected weekdays and shows the from-today notice", async () => {
+    mock({ versions: [] });
+    render(<HomeScreen />);
+    await screen.findByText(/choose your workout days/i);
+    fireEvent.click(screen.getByRole("button", { name: "Mon" }));
+    fireEvent.click(screen.getByRole("button", { name: "Thu" }));
+    expect(screen.getByText(/applies from today/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^save/i }));
+    await waitFor(() => expect(calls.some((c) => c.init?.method === "POST")).toBe(true));
+    const post = calls.find((c) => c.init?.method === "POST")!;
+    expect(post.url).toMatch(/^\/api\/schedule/);
+    expect(JSON.parse(post.init!.body as string)).toEqual({ weekdays: [1, 4] });
+  });
+
+  it("tapping a future week day posts an override toggle", async () => {
+    mock({});
+    render(<HomeScreen />);
+    await screen.findByRole("link", { name: /start workout/i });
+    fireEvent.click(screen.getByRole("button", { name: /Fri 2026-12-11/ }));
+    await waitFor(() => expect(calls.some((c) => c.init?.method === "POST")).toBe(true));
+    expect(JSON.parse(calls.find((c) => c.init?.method === "POST")!.init!.body as string)).toEqual({ override: { date: "2026-12-11", scheduled: true } });
+  });
+});

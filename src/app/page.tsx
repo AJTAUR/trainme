@@ -1,3 +1,5 @@
+import HomeScreen from "@/components/home/HomeScreen";
+
 export default function Page() {
-  return <h1 className="text-xl font-semibold">Home</h1>;
+  return <HomeScreen />;
 }

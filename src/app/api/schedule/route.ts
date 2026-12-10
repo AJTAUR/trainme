@@ -11,7 +11,7 @@ export async function GET(req: Request) {
 
 /** Body: { weekdays?: number[]; override?: { date, scheduled } }. "Today" comes from the server. */
 export async function POST(req: Request) {
-  let body: { weekdays?: unknown; override?: { date?: unknown; scheduled?: unknown } } | null;
+  let body: { weekdays?: unknown; override?: { date: unknown; scheduled: unknown } } | null;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
   if (!body || typeof body !== "object" || (body.weekdays === undefined && body.override === undefined)) {
     return NextResponse.json({ error: "weekdays or override is required" }, { status: 400 });
