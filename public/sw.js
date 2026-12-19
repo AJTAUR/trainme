@@ -18,7 +18,7 @@ const NAVIGATION_TIMEOUT_MS = 4000;
 const OFFLINE_TEXT =
   "Can't reach TrainMe (no signal, or the server is down). Your workout is saved on this phone. Your workout screen works offline; other screens need signal.";
 
-const NEVER_CACHED = ["/api", "/login", "/logout"];
+const NEVER_CACHED = ["/api", "/login", "/logout", "/setup"];
 const STATIC_PREFIXES = ["/_next/static/", "/icons/"];
 
 function classify(request, origin) {

@@ -15,7 +15,7 @@ export type SwRoute = "static" | "navigate" | "ignore";
 export type SwRequestInfo = { url: string; mode: string; method: string };
 export type SwResponseInfo = { ok: boolean; redirected: boolean; type: string; contentType?: string | null };
 
-const NEVER_CACHED = ["/api", "/login", "/logout"];
+const NEVER_CACHED = ["/api", "/login", "/logout", "/setup"];
 const STATIC_PREFIXES = ["/_next/static/", "/icons/"];
 
 export function classify(request: SwRequestInfo, origin: string): SwRoute {

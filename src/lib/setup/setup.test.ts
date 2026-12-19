@@ -1,0 +1,245 @@
+// @vitest-environment node
+import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { count, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as schema from "@/db/schema";
+import { exerciseBank, settings, users } from "@/db/schema";
+import type { Db } from "@/db/client";
+import { verifyPassword } from "@/lib/auth";
+import type { SourceExercise } from "@/lib/exerciseImport";
+import { checkSetupToken, configuredSetupToken } from "./token";
+import { createSetupHandlers, type SetupDeps } from "./handlers";
+import { describeDbError } from "./errors";
+
+const TOKEN = "a-very-long-setup-token-123456";
+const SHA = "1932bd844ae839ec2d9bcdc95be43f49636ee0d4";
+const PASSWORD = "correct horse battery";
+const FIXTURE: SourceExercise[] = [
+  { id: "A_Curl", name: "A Curl", primaryMuscles: ["biceps"], images: ["A_Curl/0.jpg"] },
+  { id: "B_Squat", name: "B Squat", primaryMuscles: ["quadriceps"], images: [] },
+];
+
+function freshDb(): Db {
+  return drizzle(new PGlite(), { schema }) as unknown as Db;
+}
+
+function makeDeps(db: Db, over: Partial<SetupDeps> = {}) {
+  const fetchSpy = vi.fn(async (url: string) => {
+    void url;
+    return { ok: true, status: 200, json: async () => FIXTURE };
+  });
+  const sleep = vi.fn(async (ms: number) => { void ms; });
+  const deps: SetupDeps = {
+    getDb: () => db,
+    env: { SETUP_TOKEN: TOKEN, OWNER_EMAIL: "Owner@Example.com", DATABASE_URL: "postgresql://postgres.abc:s3cr3t@aws-0-us-east-1.pooler.supabase.com:6543/postgres" },
+    driver: () => "postgres-js",
+    migrate: (d) => migrate(d as never, { migrationsFolder: path.resolve(process.cwd(), "drizzle") }),
+    fetch: fetchSpy,
+    sleep,
+    lockSha: () => SHA,
+    migrationsFolder: path.resolve(process.cwd(), "drizzle"),
+    ...over,
+  };
+  return { deps, fetchSpy, sleep, handlers: createSetupHandlers(deps) };
+}
+
+function req(method: "GET" | "POST", token?: string | null, body?: unknown): Request {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (token) headers["x-setup-token"] = token;
+  return new Request("https://app.example/api/setup/x", { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+
+async function tableExists(db: Db, name: string): Promise<boolean> {
+  const res = (await db.execute(sql`select to_regclass(${`public.${name}`}) as t`)) as unknown as { rows: { t: string | null }[] };
+  return res.rows[0].t !== null;
+}
+
+describe("setup token", () => {
+  it("is configured only when 24+ characters", () => {
+    expect(configuredSetupToken({})).toBeNull();
+    expect(configuredSetupToken({ SETUP_TOKEN: "short" })).toBeNull();
+    expect(configuredSetupToken({ SETUP_TOKEN: "x".repeat(23) })).toBeNull();
+    expect(configuredSetupToken({ SETUP_TOKEN: "x".repeat(24) })).toBe("x".repeat(24));
+  });
+
+  it("compares in constant time on hashes (any length works, only the exact token matches)", () => {
+    expect(checkSetupToken(TOKEN, TOKEN)).toBe(true);
+    expect(checkSetupToken(`${TOKEN}x`, TOKEN)).toBe(false);
+    expect(checkSetupToken("", TOKEN)).toBe(false);
+    expect(checkSetupToken(null, TOKEN)).toBe(false);
+  });
+});
+
+describe("setup disabled (SETUP_TOKEN unset or too short)", () => {
+  it.each([[undefined], ["too-short-token"]])("SETUP_TOKEN=%s: status says disabled, stages answer 503", async (value) => {
+    const db = freshDb();
+    const { handlers, fetchSpy } = makeDeps(db, { env: { SETUP_TOKEN: value } });
+    const s = await handlers.status(req("GET", TOKEN));
+    expect(s.status).toBe(200);
+    expect(await s.json()).toEqual({ disabled: true });
+    for (const stage of [handlers.migrate, handlers.exercises, handlers.owner] as const) {
+      const r = await stage(req("POST", TOKEN, { email: "a@b.co", password: PASSWORD }));
+      expect(r.status).toBe(503);
+      expect((await r.json()).error).toMatch(/turned off/i);
+    }
+    expect(await tableExists(db, "users")).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("wrong or missing token: 401 after a delay, no side effects", () => {
+  it.each([[null], ["wrong-token-wrong-token-wrong"], [TOKEN.toUpperCase()], [TOKEN.slice(0, -1)]])("token %s", async (token) => {
+    const db = freshDb();
+    const { handlers, sleep, fetchSpy } = makeDeps(db);
+    const s = await handlers.status(req("GET", token));
+    expect(s.status).toBe(401);
+    const body = await s.json();
+    expect(Object.keys(body)).toEqual(["error"]);
+    expect((await handlers.migrate(req("POST", token))).status).toBe(401);
+    expect(await tableExists(db, "users")).toBe(false);
+    expect((await handlers.exercises(req("POST", token))).status).toBe(401);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect((await handlers.owner(req("POST", token, { email: "a@b.co", password: PASSWORD }))).status).toBe(401);
+    expect(sleep).toHaveBeenCalledTimes(4);
+    expect(sleep.mock.calls.every(([ms]) => ms >= 500 && ms <= 1000)).toBe(true);
+  });
+
+  it("a wrong token on a migrated database creates no owner", async () => {
+    const db = freshDb();
+    const { handlers } = makeDeps(db);
+    await handlers.migrate(req("POST", TOKEN));
+    expect((await handlers.owner(req("POST", "nope-nope-nope-nope-nope-nope", { email: "a@b.co", password: PASSWORD }))).status).toBe(401);
+    const [{ n }] = await db.select({ n: count() }).from(users);
+    expect(n).toBe(0);
+  });
+});
+
+describe("setup with the right token", () => {
+  let db: Db;
+  let h: ReturnType<typeof makeDeps>;
+  beforeEach(() => { db = freshDb(); h = makeDeps(db); });
+
+  it("status on an empty database: nothing done yet, host only (no credentials)", async () => {
+    const r = await h.handlers.status(req("GET", TOKEN));
+    expect(r.status).toBe(200);
+    const body = await r.json();
+    expect(body).toEqual({
+      migrated: false, exercises: 0, hasOwner: false,
+      ownerEmailHint: "owner@example.com", target: { host: "aws-0-us-east-1.pooler.supabase.com" },
+    });
+    expect(JSON.stringify(body)).not.toMatch(/s3cr3t|postgres\.abc/);
+  });
+
+  it("migrate creates the tables and is idempotent", async () => {
+    const a = await h.handlers.migrate(req("POST", TOKEN));
+    expect(a.status).toBe(200);
+    expect(await a.json()).toMatchObject({ ok: true });
+    const b = await h.handlers.migrate(req("POST", TOKEN));
+    expect(b.status).toBe(200);
+    expect(await tableExists(db, "users")).toBe(true);
+    expect((await (await h.handlers.status(req("GET", TOKEN))).json()).migrated).toBe(true);
+  });
+
+  it("exercises are fetched at the pinned sha, imported, idempotent, and counted", async () => {
+    await h.handlers.migrate(req("POST", TOKEN));
+    const a = await h.handlers.exercises(req("POST", TOKEN));
+    expect(a.status).toBe(200);
+    expect(await a.json()).toEqual({ ok: true, imported: 2, exercises: 2 });
+    const b = await h.handlers.exercises(req("POST", TOKEN));
+    expect(await b.json()).toEqual({ ok: true, imported: 2, exercises: 2 });
+    expect(h.fetchSpy).toHaveBeenCalledWith(`https://raw.githubusercontent.com/yuhonas/free-exercise-db/${SHA}/dist/exercises.json`);
+    const rows = await db.select().from(exerciseBank);
+    expect(rows.every((r) => r.sourceSha === SHA)).toBe(true);
+    expect((await (await h.handlers.status(req("GET", TOKEN))).json()).exercises).toBe(2);
+  });
+
+  it("exercises before tables: a plain 'create tables first' error", async () => {
+    const r = await h.handlers.exercises(req("POST", TOKEN));
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toMatch(/create tables first/i);
+  });
+
+  it("a failed dataset download is reported plainly", async () => {
+    const bad = makeDeps(db, { fetch: async () => ({ ok: false, status: 503, json: async () => null }) });
+    await bad.handlers.migrate(req("POST", TOKEN));
+    const r = await bad.handlers.exercises(req("POST", TOKEN));
+    expect(r.status).toBe(502);
+    expect((await r.json()).error).toMatch(/download/i);
+  });
+
+  it("creates the owner once; the hash verifies; the password is never echoed", async () => {
+    await h.handlers.migrate(req("POST", TOKEN));
+    const r = await h.handlers.owner(req("POST", TOKEN, { email: "  Owner@Example.com ", password: PASSWORD }));
+    expect(r.status).toBe(201);
+    const text = await r.text();
+    expect(text).not.toContain(PASSWORD);
+    expect(JSON.parse(text)).toEqual({ ok: true, email: "owner@example.com" });
+    const [u] = await db.select().from(users);
+    expect(u.email).toBe("owner@example.com");
+    expect(u.passwordHash).not.toContain(PASSWORD);
+    expect(await verifyPassword(PASSWORD, u.passwordHash)).toBe(true);
+    // ownerContext creates the settings row lazily; setup does not duplicate that.
+    expect(await db.select().from(settings)).toEqual([]);
+
+    const again = await h.handlers.owner(req("POST", TOKEN, { email: "other@example.com", password: "another password!" }));
+    expect(again.status).toBe(409);
+    expect((await again.json()).error).toMatch(/already/i);
+    const [{ n }] = await db.select({ n: count() }).from(users);
+    expect(n).toBe(1);
+
+    const status = await (await h.handlers.status(req("GET", TOKEN))).json();
+    expect(status.hasOwner).toBe(true);
+  });
+
+  it.each([
+    [{ email: "owner@example.com", password: "short" }, /10/],
+    [{ email: "owner@example.com", password: "x".repeat(201) }, /200/],
+    [{ email: "not-an-email", password: PASSWORD }, /email/i],
+    [{ email: "a@b", password: PASSWORD }, /email/i],
+    [{ password: PASSWORD }, /email/i],
+    [{ email: "owner@example.com" }, /10/],
+  ] as [Record<string, string>, RegExp][])("rejects %o with 400", async (body, message) => {
+    await h.handlers.migrate(req("POST", TOKEN));
+    const r = await h.handlers.owner(req("POST", TOKEN, body));
+    expect(r.status).toBe(400);
+    const text = await r.text();
+    expect(JSON.parse(text).error).toMatch(message);
+    const pw = (body as { password?: string }).password;
+    if (pw) expect(text).not.toContain(pw);
+    const [{ n }] = await db.select({ n: count() }).from(users);
+    expect(n).toBe(0);
+  });
+
+  it("a malformed JSON body is a 400", async () => {
+    await h.handlers.migrate(req("POST", TOKEN));
+    const r = await h.handlers.owner(new Request("https://app.example/api/setup/owner", {
+      method: "POST", headers: { "x-setup-token": TOKEN }, body: "{not json",
+    }));
+    expect(r.status).toBe(400);
+  });
+
+  it("an unreachable database gives a plain hint about the Transaction pooler address", async () => {
+    const broken = makeDeps(db, { getDb: () => { throw Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }); } });
+    const r = await broken.handlers.status(req("GET", TOKEN));
+    expect(r.status).toBe(502);
+    expect((await r.json()).error).toMatch(/Transaction pooler/);
+  });
+});
+
+describe("describeDbError (plain words, never the raw error)", () => {
+  it.each([
+    [{ code: "28P01" }, /password/i],
+    [{ code: "ENOTFOUND" }, /host/i],
+    [{ code: "CONNECT_TIMEOUT" }, /Transaction pooler/],
+    [{ cause: { code: "28P01" } }, /password/i],
+    [new Error("DATABASE_URL is not set"), /DATABASE_URL is not set/],
+    [new Error("postgres://u:hunter2@h/db exploded"), /Transaction pooler/],
+  ])("%o", (err, message) => {
+    const text = describeDbError(err);
+    expect(text).toMatch(message);
+    expect(text).not.toMatch(/hunter2/);
+  });
+});

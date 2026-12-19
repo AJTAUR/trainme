@@ -1,0 +1,201 @@
+"use client";
+import { useState, type FormEvent, type ReactNode } from "react";
+
+type Status = {
+  migrated: boolean;
+  exercises: number;
+  hasOwner: boolean;
+  ownerEmailHint: string | null;
+  target: { host: string };
+};
+
+const MIN_PASSWORD = 10;
+const MAX_PASSWORD = 200;
+const NETWORK_ERROR = "Could not reach TrainMe. Check your signal and try again.";
+
+/**
+ * One-time setup for a phone-only deploy (docs/deploy.md): create tables, load exercises,
+ * create the owner login. The setup token lives only in this component's state (never in
+ * storage or a URL) and is sent in the x-setup-token header. Steps unlock from the server's
+ * status, so a reload resumes where it stopped once the token is typed again.
+ */
+export function SetupScreen() {
+  const [token, setToken] = useState("");
+  const [status, setStatus] = useState<Status | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState<"" | "status" | "migrate" | "exercises" | "owner">("");
+  const [done, setDone] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+
+  async function call(path: string, method: "GET" | "POST", body?: unknown): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
+    const res = await fetch(path, {
+      method,
+      headers: { "x-setup-token": token, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: "no-store",
+    });
+    let data: Record<string, unknown> = {};
+    try { data = (await res.json()) as Record<string, unknown>; } catch { /* not JSON */ }
+    return { ok: res.ok, status: res.status, data };
+  }
+
+  /** Loads the status; returns false (with the error shown) when it could not. */
+  async function refresh(): Promise<boolean> {
+    const r = await call("/api/setup/status", "GET");
+    if (r.data.disabled) {
+      setStatus(null);
+      setError("Setup is turned off. Add a SETUP_TOKEN variable (24 or more characters) in Vercel, redeploy, then open this page again.");
+      return false;
+    }
+    if (!r.ok) {
+      setStatus(null);
+      setError(typeof r.data.error === "string" ? r.data.error : `Something went wrong (${r.status}). Try again.`);
+      return false;
+    }
+    const s = r.data as unknown as Status;
+    setStatus(s);
+    setEmail((e) => e || s.ownerEmailHint || "");
+    return true;
+  }
+
+  async function run(kind: typeof busy, fn: () => Promise<void>) {
+    setBusy(kind);
+    setError("");
+    try { await fn(); } catch { setError(NETWORK_ERROR); }
+    setBusy("");
+  }
+
+  const onToken = (e: FormEvent) => {
+    e.preventDefault();
+    void run("status", async () => { await refresh(); });
+  };
+
+  const stage = (kind: "migrate" | "exercises") => run(kind, async () => {
+    const r = await call(`/api/setup/${kind}`, "POST");
+    if (!r.ok) {
+      setError(typeof r.data.error === "string" ? r.data.error : `Something went wrong (${r.status}). Try again.`);
+      return;
+    }
+    await refresh();
+  });
+
+  const onOwner = (e: FormEvent) => {
+    e.preventDefault();
+    if (password.length < MIN_PASSWORD) { setError(`The password must be at least ${MIN_PASSWORD} characters.`); return; }
+    if (password.length > MAX_PASSWORD) { setError(`The password must be at most ${MAX_PASSWORD} characters.`); return; }
+    if (password !== confirm) { setError("The two passwords do not match."); return; }
+    void run("owner", async () => {
+      const r = await call("/api/setup/owner", "POST", { email, password });
+      if (r.ok) { setPassword(""); setConfirm(""); setDone(true); return; }
+      if (r.status === 409) await refresh();
+      setError(typeof r.data.error === "string" ? r.data.error : `Something went wrong (${r.status}). Try again.`);
+    });
+  };
+
+  const field = "min-h-12 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 text-base text-slate-100 placeholder-slate-400";
+  const button = "min-h-12 w-full rounded-lg bg-white px-4 text-base font-semibold text-slate-900 disabled:bg-slate-700 disabled:text-slate-400";
+  const alert = error ? <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{error}</p> : null;
+
+  if (done) {
+    return (
+      <Shell>
+        <h1 className="text-2xl font-semibold">Setup complete</h1>
+        <p className="text-slate-300">Your login is ready.</p>
+        <a href="/login" className={`${button} flex items-center justify-center`}>Open the app</a>
+        <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-sm text-amber-200">
+          Now delete the SETUP_TOKEN variable in Vercel and redeploy.
+        </p>
+      </Shell>
+    );
+  }
+
+  if (!status) {
+    return (
+      <Shell>
+        <h1 className="text-2xl font-semibold">Set up TrainMe</h1>
+        <p className="text-slate-300">Step 1. Type the SETUP_TOKEN value you saved in Vercel.</p>
+        <form onSubmit={onToken} className="flex flex-col gap-3">
+          <input type="password" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+            aria-label="Setup token" placeholder="Setup token" value={token}
+            onChange={(e) => setToken(e.target.value)} className={field} />
+          {alert}
+          <button type="submit" disabled={!token || busy !== ""} className={button}>
+            {busy === "status" ? "Checking..." : "Continue"}
+          </button>
+        </form>
+      </Shell>
+    );
+  }
+
+  if (status.hasOwner) {
+    return (
+      <Shell>
+        <h1 className="text-2xl font-semibold">Setup is already complete</h1>
+        <p className="text-slate-300">A login already exists. Sign in on the normal page.</p>
+        <a href="/login" className={`${button} flex items-center justify-center`}>Open the app</a>
+        <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-sm text-amber-200">
+          Now delete the SETUP_TOKEN variable in Vercel and redeploy.
+        </p>
+      </Shell>
+    );
+  }
+
+  const canExercises = status.migrated;
+  const canOwner = status.migrated && status.exercises > 0;
+  return (
+    <Shell>
+      <h1 className="text-2xl font-semibold">Set up TrainMe</h1>
+      <section className="flex flex-col gap-2 rounded-xl bg-slate-800/60 p-4">
+        <h2 className="font-semibold">Step 2. Create tables</h2>
+        <p className="text-sm text-slate-300">Database host (check it is your Supabase one):</p>
+        <p className="break-all font-mono text-sm text-slate-100">{status.target.host}</p>
+        {status.migrated && <p className="text-sm text-emerald-400">Done: tables created.</p>}
+        <button type="button" onClick={() => void stage("migrate")} disabled={status.migrated || busy !== ""} className={button}>
+          {busy === "migrate" ? "Creating tables..." : "Create tables"}
+        </button>
+      </section>
+
+      <section className="flex flex-col gap-2 rounded-xl bg-slate-800/60 p-4">
+        <h2 className="font-semibold">Step 3. Load exercises</h2>
+        <p className="text-sm text-slate-300">
+          {status.exercises > 0 ? <span className="text-emerald-400">Done: {status.exercises} exercises loaded.</span> : "About 870 exercises with pictures. Takes a few seconds."}
+        </p>
+        <button type="button" onClick={() => void stage("exercises")} disabled={!canExercises || status.exercises > 0 || busy !== ""} className={button}>
+          {busy === "exercises" ? "Loading exercises..." : "Load exercises"}
+        </button>
+      </section>
+
+      <section className="flex flex-col gap-2 rounded-xl bg-slate-800/60 p-4">
+        <h2 className="font-semibold">Step 4. Create your login</h2>
+        <form onSubmit={onOwner} className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1 text-sm text-slate-300">Email
+            <input type="email" inputMode="email" autoComplete="username" autoCapitalize="none" required
+              value={email} onChange={(e) => setEmail(e.target.value)} disabled={!canOwner} className={field} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-slate-300">Password (at least {MIN_PASSWORD} characters)
+            <input type="password" autoComplete="new-password" required value={password}
+              onChange={(e) => setPassword(e.target.value)} disabled={!canOwner} className={field} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-slate-300">Confirm password
+            <input type="password" autoComplete="new-password" required value={confirm}
+              onChange={(e) => setConfirm(e.target.value)} disabled={!canOwner} className={field} />
+          </label>
+          <button type="submit" disabled={!canOwner || busy !== ""} className={button}>
+            {busy === "owner" ? "Creating your login..." : "Create my login"}
+          </button>
+        </form>
+      </section>
+      {alert}
+    </Shell>
+  );
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      {children}
+    </main>
+  );
+}

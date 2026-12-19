@@ -7,6 +7,10 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     "*": ["./node_modules/@electric-sql/pglite/**", "./.next/server/assets/pglite.*", "./.next/server/chunks/*pglite*"],
   },
+  // The one-time /setup migrations read ./drizzle at runtime (src/lib/setup/deps.ts); bundle it.
+  outputFileTracingIncludes: {
+    "/api/setup/**/*": ["./drizzle/**/*", "./exercise-db.lock.json"],
+  },
   turbopack: {
     rules: {
       "*.css": {

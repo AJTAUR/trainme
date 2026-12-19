@@ -21,4 +21,10 @@ describe("TabBar", () => {
     render(<TabBar />);
     expect(screen.queryByRole("navigation")).toBeNull();
   });
+
+  it("is hidden on the one-time setup page", () => {
+    pathname = "/setup";
+    render(<TabBar />);
+    expect(screen.queryByRole("navigation")).toBeNull();
+  });
 });
