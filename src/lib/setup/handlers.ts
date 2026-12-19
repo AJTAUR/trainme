@@ -9,8 +9,8 @@ import type { Db } from "@/db/client";
 import type { DriverName } from "@/db/driver";
 import { describeTarget } from "@/db/driver";
 import { fetchExercises, importExercises, type FetchLike } from "@/lib/exerciseImport";
-import { describeDbError, errorLabel, isMissingTable } from "./errors";
-import { createOwner } from "./owner";
+import { describeDbError, errorLabel, isMissingTable, isUniqueViolation } from "./errors";
+import { ALREADY_COMPLETE, createOwner } from "./owner";
 import { getSetupProgress } from "./status";
 import { SETUP_TOKEN_HEADER, WRONG_TOKEN_DELAY_MS, checkSetupToken, configuredSetupToken } from "./token";
 
@@ -124,6 +124,8 @@ export function createSetupHandlers(deps: SetupDeps) {
         return json(result.body, result.status);
       } catch (e) {
         if (isMissingTable(e)) return json({ error: "Create tables first (step 2), then create your login." }, 409);
+        // Lost a race against another request: the single-owner index (or email unique) said no.
+        if (isUniqueViolation(e)) return json({ error: ALREADY_COMPLETE }, 409);
         return dbFailure("owner", e);
       }
     },

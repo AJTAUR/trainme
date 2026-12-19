@@ -65,6 +65,19 @@ describe("setup token", () => {
     expect(configuredSetupToken({ SETUP_TOKEN: "x".repeat(24) })).toBe("x".repeat(24));
   });
 
+  it("ignores whitespace pasted around the token (env and header), length checked after trimming", () => {
+    expect(configuredSetupToken({ SETUP_TOKEN: `${TOKEN}\n` })).toBe(TOKEN);
+    expect(configuredSetupToken({ SETUP_TOKEN: `  ${TOKEN} ` })).toBe(TOKEN);
+    expect(configuredSetupToken({ SETUP_TOKEN: `${"x".repeat(23)} ` })).toBeNull();
+    expect(checkSetupToken(` ${TOKEN}\t`, TOKEN)).toBe(true);
+    expect(checkSetupToken("   ", TOKEN)).toBe(false);
+  });
+
+  it("an env token with a trailing newline still unlocks setup", async () => {
+    const { handlers } = makeDeps(freshDb(), { env: { SETUP_TOKEN: `${TOKEN}\n`, DATABASE_URL: "postgresql://u:p@db.example.com:6543/postgres" } });
+    expect((await handlers.status(req("GET", TOKEN))).status).toBe(200);
+  });
+
   it("compares in constant time on hashes (any length works, only the exact token matches)", () => {
     expect(checkSetupToken(TOKEN, TOKEN)).toBe(true);
     expect(checkSetupToken(`${TOKEN}x`, TOKEN)).toBe(false);
@@ -195,6 +208,37 @@ describe("setup with the right token", () => {
   });
 
   it.each([
+    ["different emails", "a@example.com", "b@example.com"],
+    ["the same email", "a@example.com", "a@example.com"],
+  ])("two concurrent owner requests with %s: one login, the other gets 409", async (_n, e1, e2) => {
+    await h.handlers.migrate(req("POST", TOKEN));
+    const [r1, r2] = await Promise.all([
+      h.handlers.owner(req("POST", TOKEN, { email: e1, password: PASSWORD })),
+      h.handlers.owner(req("POST", TOKEN, { email: e2, password: PASSWORD })),
+    ]);
+    expect([r1.status, r2.status].sort()).toEqual([201, 409]);
+    const [{ n }] = await db.select({ n: count() }).from(users);
+    expect(n).toBe(1);
+  });
+
+  it("a unique-violation from the database (lost race) is 409 'already complete', not 502", async () => {
+    await h.handlers.migrate(req("POST", TOKEN));
+    let calls = 0;
+    const racing = new Proxy(db, {
+      get(target, prop, recv) {
+        if (prop !== "execute") return Reflect.get(target, prop, recv);
+        return async () => {
+          if (++calls === 1) return { rows: [] }; // the "no user yet" check passes
+          throw Object.assign(new Error("insert failed"), { cause: { code: "23505" } });
+        };
+      },
+    });
+    const r = await makeDeps(racing).handlers.owner(req("POST", TOKEN, { email: "a@example.com", password: PASSWORD }));
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toMatch(/already complete/i);
+  });
+
+  it.each([
     [{ email: "owner@example.com", password: "short" }, /10/],
     [{ email: "owner@example.com", password: "x".repeat(201) }, /200/],
     [{ email: "not-an-email", password: PASSWORD }, /email/i],
@@ -230,6 +274,10 @@ describe("setup with the right token", () => {
 });
 
 describe("describeDbError (plain words, never the raw error)", () => {
+  it("no double period after our own configuration message", () => {
+    expect(describeDbError(new Error("DATABASE_URL is not a valid postgres:// URL (value not shown)."))).not.toMatch(/\.\./);
+  });
+
   it.each([
     [{ code: "28P01" }, /password/i],
     [{ code: "ENOTFOUND" }, /host/i],

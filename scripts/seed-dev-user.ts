@@ -1,6 +1,5 @@
-import { eq } from "drizzle-orm";
 import { getDb } from "../src/db/client";
-import { users } from "../src/db/schema";
+import { setOwnerPassword } from "../src/lib/ownerAccount";
 import { hashPassword } from "../src/lib/auth";
 
 // LOCAL DEVELOPMENT ONLY. Writes a login into the throwaway PGlite database; it can never touch
@@ -17,9 +16,7 @@ async function main() {
 
   const db = getDb();
   const passwordHash = await hashPassword(password);
-  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
-  if (existing) await db.update(users).set({ passwordHash }).where(eq(users.id, existing.id));
-  else await db.insert(users).values({ email, passwordHash });
+  await setOwnerPassword(db, email, passwordHash);
   console.log(`Local dev user ready: ${email}`);
 }
 

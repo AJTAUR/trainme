@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { chooseDriver, describeTarget, postgresOptions } from "./driver";
+import { chooseDriver, cleanPostgresUrl, describeTarget, postgresOptions } from "./driver";
 
 const NEON = "postgres://owner:pw@ep-cool-name-123456.us-east-2.aws.neon.tech/neondb?sslmode=require";
 const SUPABASE_POOLER = "postgresql://postgres.abcdefghijklmnop:s3cr3t@aws-0-us-east-1.pooler.supabase.com:6543/postgres";
@@ -65,5 +65,29 @@ describe("postgresOptions (serverless + Supabase transaction pooler)", () => {
   it("does not force SSL for localhost / 127.0.0.1", () => {
     expect(postgresOptions(LOCAL).ssl).toBeUndefined();
     expect(postgresOptions("postgres://u:p@127.0.0.1:5432/db").ssl).toBeUndefined();
+  });
+});
+
+describe("cleanPostgresUrl (drop ORM-only query params postgres-js would send as startup parameters)", () => {
+  it("removes pgbouncer/connection_limit/pool_timeout/schema/statement_cache_size, keeps sslmode", () => {
+    const u = new URL(cleanPostgresUrl(`${SUPABASE_POOLER}?pgbouncer=true&connection_limit=1&pool_timeout=0&schema=public&statement_cache_size=0&sslmode=require`));
+    expect([...u.searchParams.keys()]).toEqual(["sslmode"]);
+    expect(u.hostname).toBe("aws-0-us-east-1.pooler.supabase.com");
+  });
+
+  it("leaves a plain pooler URL unchanged", () => {
+    expect(cleanPostgresUrl(SUPABASE_POOLER)).toBe(SUPABASE_POOLER);
+  });
+
+  it("keeps a URL-encoded password exactly", () => {
+    const url = "postgresql://postgres.abc:p%40ss%3Aw%2Fo%23rd%25@aws-0-us-east-1.pooler.supabase.com:6543/postgres?pgbouncer=true";
+    const cleaned = cleanPostgresUrl(url);
+    expect(cleaned).toBe("postgresql://postgres.abc:p%40ss%3Aw%2Fo%23rd%25@aws-0-us-east-1.pooler.supabase.com:6543/postgres");
+    expect(new URL(cleaned).password).toBe("p%40ss%3Aw%2Fo%23rd%25");
+  });
+
+  it("throws without echoing an invalid URL", () => {
+    expect(() => cleanPostgresUrl("x hunter2")).toThrow(/not a valid postgres/);
+    expect(() => cleanPostgresUrl("x hunter2")).not.toThrow(/hunter2/);
   });
 });

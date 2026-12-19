@@ -28,7 +28,7 @@ export function describeDbError(err: unknown): string {
   const message = err instanceof Error ? err.message : "";
   // Our own configuration errors are safe to show (they never contain the URL).
   if (/^DATABASE_URL is not set$/.test(message) || /^DATABASE_URL is not a valid postgres/.test(message)) {
-    return `${message}. Add DATABASE_URL (the Supabase Transaction pooler address) in Vercel and redeploy.`;
+    return `${message.replace(/\.$/, "")}. Add DATABASE_URL (the Supabase Transaction pooler address) in Vercel and redeploy.`;
   }
   return POOLER_HINT;
 }
@@ -36,6 +36,11 @@ export function describeDbError(err: unknown): string {
 /** Postgres "relation does not exist": the tables have not been created yet. */
 export function isMissingTable(err: unknown): boolean {
   return codesOf(err).includes("42P01");
+}
+
+/** Postgres unique violation (23505), e.g. the single-owner index rejecting a second login. */
+export function isUniqueViolation(err: unknown): boolean {
+  return codesOf(err).includes("23505");
 }
 
 /** Short, safe label for server logs (an error code, never a message). */

@@ -60,6 +60,14 @@ describe("row level security (Supabase Data API sees nothing)", () => {
     expect(rows.map((r) => r.email)).toContain("rls@example.com");
   });
 
+  it("allows exactly one user (single-owner unique index)", async () => {
+    const odb = await createTestDb();
+    await odb.insert(users).values({ email: "one@example.com", passwordHash: "x" });
+    const err = await odb.insert(users).values({ email: "two@example.com", passwordHash: "x" }).then(() => null, (e: unknown) => e);
+    const code = (err as { code?: string; cause?: { code?: string } } | null);
+    expect(code?.code ?? code?.cause?.code).toBe("23505");
+  });
+
   it("revokes table grants from anon/authenticated when those roles exist (Supabase)", async () => {
     const client = new PGlite();
     // What Supabase does: these roles exist and get every new public table by default.
@@ -73,6 +81,11 @@ describe("row level security (Supabase Data API sees nothing)", () => {
       select count(*)::int as n from information_schema.role_table_grants
       where table_schema = 'public' and grantee in ('anon', 'authenticated')`);
     expect(res.rows[0].n).toBe(0);
+    // Defense in depth: future tables/sequences/functions no longer get granted to them by default.
+    const acl = await client.query<{ n: number }>(`
+      select count(*)::int as n from pg_default_acl
+      where defaclacl::text like '%anon=%' or defaclacl::text like '%authenticated=%'`);
+    expect(acl.rows[0].n).toBe(0);
     await client.close();
   }, 20000);
 });

@@ -48,13 +48,16 @@ screen app, so merge before the final install.)
 2. At the top of the project page, tap **Connect**.
 3. Find the **Transaction pooler** connection string (under "Connection String",
    type URI; it may be listed as "Transaction pooler" with "Shared Pooler").
+   Use the plain **URI** tab, not the Prisma / ORM variant: nothing should follow
+   `/postgres` at the end (no `?pgbouncer=true`; the app removes such extras anyway).
    It looks like
-   `postgresql://postgres.abcdefghijklmnop:[YOUR-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:6543/postgres`.
+   `postgresql://postgres.abcdefghijklmnop:[YOUR-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:6543/postgres`
+   (the placeholder may read `[YOUR-PASSWORD]` or `[YOUR-DATABASE-PASSWORD]`).
    Check two things: the port is **6543** and the host ends in **pooler.supabase.com**.
    (Do not use "Direct connection" (`db.<id>.supabase.co`): serverless functions on
    Vercel need the pooler, and the direct address may not work from Vercel at all.)
-4. Copy it into a private note and replace `[YOUR-PASSWORD]` (including the square
-   brackets) with your database password. If your password has special characters
+4. Copy it into a private note and replace the `[YOUR-…PASSWORD]` placeholder,
+   including the brackets, with your database password. If your password has special characters
    such as `@ : / ? # %`, replace each with its URL-encoded form (`@` is `%40`,
    `:` is `%3A`, `/` is `%2F`, `?` is `%3F`, `#` is `%23`, `%` is `%25`), or simpler:
    reset the password to letters and numbers under **Project Settings, Database,
@@ -177,6 +180,8 @@ wait for it to finish.
    (Settings, Environment Variables, the three dots next to it, Remove) **and
    redeploy** (section 7). After that the setup page is switched off.
 
+TrainMe supports exactly **one** login (yours); the database refuses a second one.
+
 Each step unlocks after the previous one worked. If something fails or you close the
 page, open `/setup` again and type the token: it continues where it stopped. Once a
 login exists, the page only says "Setup is already complete" and cannot create
@@ -252,7 +257,9 @@ own short history, but your own export is the real safety net.
 - **I was logged out and I did not do anything:** changing `SESSION_SECRET`
   logs everyone out. Sign in again.
 - **I forgot my password:** `/setup` cannot change it (it only creates the first login).
-  From a computer run `seed:user` (see "Alternative: from a computer") with a new one.
+  From a computer run `seed:user` (see "Alternative: from a computer") with a new one,
+  using the same email (the app has exactly one login; a different email is refused with
+  "An owner already exists").
 - **Pages show an error right after deploying:** the tables are probably missing.
   Run step 8 (`/setup`, "Create tables"), or `db:migrate` from a computer.
 - **Library is empty:** `/setup`, "Load exercises" (step 8), or `import:exercises` from a computer.
@@ -263,7 +270,7 @@ own short history, but your own export is the real safety net.
   sensitive). Each wrong try waits a moment on purpose.
 - **`/setup` says it "Could not reach the database":** `DATABASE_URL` must be the
   Supabase **Transaction pooler** address (port `6543`, host ending in
-  `pooler.supabase.com`), with your database password in place of `[YOUR-PASSWORD]`.
+  `pooler.supabase.com`), with your database password in place of the `[YOUR-…PASSWORD]` placeholder.
   If the message mentions the password, reset it (Supabase, Project Settings,
   Database), put the new one in the address, save it in Vercel and redeploy.
 - **`/setup` says "Setup is already complete":** a login exists already. That is the

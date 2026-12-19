@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint, boolean, check, date, doublePrecision, index, integer, jsonb, numeric,
-  pgTable, text, timestamp, unique, uuid,
+  pgTable, text, timestamp, unique, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
 
 const tstz = (name: string) => timestamp(name, { withTimezone: true });
@@ -26,12 +26,17 @@ export type ExerciseSnapshot = {
   targetDurationSec?: number;
 };
 
-export const users = pgTable("users", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  email: text("email").notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
-  createdAt: tstz("created_at").notNull().defaultNow(),
-}).enableRLS();
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email").notNull().unique(),
+    passwordHash: text("password_hash").notNull(),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+  },
+  // Single-user app: at most one row (every row has the same index key), enforced by the database.
+  () => [uniqueIndex("users_single_owner").on(sql`(true)`)],
+).enableRLS();
 
 export const settings = pgTable(
   "settings",

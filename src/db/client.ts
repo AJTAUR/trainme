@@ -5,7 +5,7 @@ import { drizzle as drizzleProxy } from "drizzle-orm/pg-proxy";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import postgres from "postgres";
 import * as schema from "./schema";
-import { chooseDriver, postgresOptions, type DriverName } from "./driver";
+import { chooseDriver, cleanPostgresUrl, postgresOptions, type DriverName } from "./driver";
 
 // Shared base type: satisfied by the Neon, postgres-js (Supabase) and PGlite drivers.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -47,7 +47,8 @@ function pgClients(): Map<string, PgEntry> {
   return (holder[PG_GLOBAL_KEY] ??= new Map());
 }
 
-function createPostgresJsDb(url: string): Db {
+function createPostgresJsDb(rawUrl: string): Db {
+  const url = cleanPostgresUrl(rawUrl);
   const map = pgClients();
   let entry = map.get(url);
   if (!entry) {

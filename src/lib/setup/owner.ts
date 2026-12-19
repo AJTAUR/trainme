@@ -23,16 +23,18 @@ export function validateOwnerInput(input: unknown): { email: string; password: s
   return { email: e, password };
 }
 
-const ALREADY = "Setup is already complete: a login already exists. Use the normal sign-in page.";
+export const ALREADY_COMPLETE = "Setup is already complete: a login already exists. Use the normal sign-in page.";
 
 /**
  * Creates the one owner login, only while the users table is empty (afterwards: 409, forever).
- * The insert itself carries the "no user yet" condition, so two racing requests cannot both win
- * the empty check and leave two logins. No settings row: getOwnerContext creates it when needed.
+ * The "where not exists" only narrows the race: two concurrent requests can both see an empty
+ * table. What guarantees a single login is the users_single_owner unique index (migration 0005):
+ * the loser's insert fails with 23505, which the handler answers with 409.
+ * No settings row: getOwnerContext creates it when needed.
  */
 export async function createOwner(db: Db, input: unknown): Promise<OwnerResult> {
   const [existing] = rowsOf<{ id: string }>(await db.execute(sql`select id from users limit 1`));
-  if (existing) return { status: 409, body: { error: ALREADY } };
+  if (existing) return { status: 409, body: { error: ALREADY_COMPLETE } };
   const v = validateOwnerInput(input);
   if ("error" in v) return { status: 400, body: { error: v.error } };
   const passwordHash = await hashPassword(v.password);
@@ -41,6 +43,6 @@ export async function createOwner(db: Db, input: unknown): Promise<OwnerResult> 
     select ${v.email}, ${passwordHash}
     where not exists (select 1 from users)
     returning id`));
-  if (inserted.length === 0) return { status: 409, body: { error: ALREADY } };
+  if (inserted.length === 0) return { status: 409, body: { error: ALREADY_COMPLETE } };
   return { status: 201, body: { ok: true, email: v.email } };
 }

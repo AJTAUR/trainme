@@ -31,6 +31,22 @@ export function chooseDriver(env: DriverEnv): DriverName {
   return host.endsWith(".neon.tech") ? "neon-http" : "postgres-js";
 }
 
+/** Query params some ORM connection strings (Prisma: Supabase's "ORM" tab) add; not Postgres settings. */
+const ORM_ONLY_PARAMS = ["pgbouncer", "connection_limit", "pool_timeout", "schema", "statement_cache_size"];
+
+/**
+ * postgres-js sends every unknown query param as a startup parameter, and the server rejects
+ * unknown ones (e.g. `?pgbouncer=true`), which would fail every query. Drops those params;
+ * everything else (credentials, sslmode) stays byte-for-byte. Throws without echoing the value.
+ */
+export function cleanPostgresUrl(url: string): string {
+  urlHost(url);
+  const u = new URL(url);
+  if (!ORM_ONLY_PARAMS.some((k) => u.searchParams.has(k))) return url;
+  for (const k of ORM_ONLY_PARAMS) u.searchParams.delete(k);
+  return u.toString();
+}
+
 export type PostgresOptions = {
   prepare: false;
   max: 1;

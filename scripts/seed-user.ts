@@ -1,8 +1,7 @@
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
-import { eq } from "drizzle-orm";
 import { closeDb, getDb } from "../src/db/client";
-import { users } from "../src/db/schema";
+import { setOwnerPassword } from "../src/lib/ownerAccount";
 import { hashPassword } from "../src/lib/auth";
 import { requireDbTarget } from "./dbTarget";
 
@@ -33,14 +32,8 @@ async function main() {
 
   const db = getDb();
   const passwordHash = await hashPassword(pw);
-  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
-  if (existing) {
-    await db.update(users).set({ passwordHash }).where(eq(users.id, existing.id));
-    console.log("Updated existing owner password.");
-  } else {
-    await db.insert(users).values({ email, passwordHash });
-    console.log("Created owner user.");
-  }
+  const result = await setOwnerPassword(db, email, passwordHash);
+  console.log(result === "updated" ? "Updated existing owner password." : "Created owner user.");
 }
 
 main()
