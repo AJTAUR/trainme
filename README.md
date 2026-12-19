@@ -16,11 +16,12 @@ Trainwell** (no Trainwell content or branding is used).
 ## Tech stack
 
 Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Drizzle ORM,
-Neon Postgres, Upstash QStash + web-push, Vitest, Playwright.
+Postgres (Supabase via postgres-js, or Neon via its HTTP driver; chosen from `DATABASE_URL`),
+Upstash QStash + web-push, Vitest, Playwright.
 
-## Local development (no Neon account needed)
+## Local development (no database account needed)
 
-A throwaway local database (PGlite, stored in a folder) replaces Neon. This mode is for
+A throwaway local database (PGlite, stored in a folder) replaces Supabase/Neon. This mode is for
 development and tests only; the app refuses it on Vercel and in production.
 
 ```
@@ -39,7 +40,8 @@ folder is used by one process at a time). `seed:dev-user` refuses to run unless 
 driver is selected. `npm run e2e` seeds its own temporary database.
 
 **Warning:** these `export`s stay in this terminal. Never run the production setup
-(`db:migrate`, `seed:user`, `import:exercises` for Neon, see `docs/deploy.md` section 7)
+(`db:migrate`, `seed:user`, `import:exercises` for the real database, see `docs/deploy.md`,
+"Alternative: from a computer")
 from it: open a fresh terminal, where `TRAINME_DB_DRIVER` must not be set. `seed:user` and
 `import:exercises` refuse to run while `TRAINME_DB_DRIVER=pglite` is set unless you pass
 `--local` (as above), and they print the database they are about to write.
@@ -58,9 +60,15 @@ from it: open a fresh terminal, where `TRAINME_DB_DRIVER` must not be set. `seed
 | `npm run import:exercises` | Load the exercise library at the pinned commit (`-- --local` for the PGlite dev database) |
 | `npm run push:keys` | Print a new VAPID key pair for push alerts |
 
+Phone-only deploys need none of the database scripts: the one-time `/setup` page (enabled by a
+`SETUP_TOKEN` env var of 24+ characters) creates the tables, loads the exercises and creates the
+owner login, see `docs/deploy.md` section 8. `db:migrate`, `seed:user` and `import:exercises`
+remain available for computer users. Local development is unaffected (`/setup` is off unless
+`SETUP_TOKEN` is set).
+
 ## Deploying and phone testing
 
-- [docs/deploy.md](docs/deploy.md): step-by-step Vercel, Neon and Upstash setup
+- [docs/deploy.md](docs/deploy.md): step-by-step Vercel and Supabase setup from a phone (Neon and Upstash also covered)
 - [docs/device-checklist.md](docs/device-checklist.md): what to verify on a real iPhone
 - Design: `docs/superpowers/specs/2026-12-09-trainme-design.md`
 
