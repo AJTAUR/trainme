@@ -1,0 +1,56 @@
+/**
+ * Pure helpers that decide how getDb() connects. No driver is imported here, so this module is
+ * safe to load anywhere (tests, scripts, build) without touching a database.
+ */
+export type DriverName = "pglite" | "neon-http" | "postgres-js";
+
+export type DriverEnv = { TRAINME_DB_DRIVER?: string; DATABASE_URL?: string };
+
+/** Host of a postgres URL, or throws without echoing the value (it holds a password). */
+export function urlHost(url: string | undefined): string {
+  if (!url) throw new Error("DATABASE_URL is not set");
+  let host = "";
+  try { host = new URL(url).hostname; } catch { /* reported below */ }
+  if (!host) throw new Error("DATABASE_URL is not a valid postgres:// URL (value not shown).");
+  return host;
+}
+
+/** What may be shown about the database (setup page, script output): the host, never credentials. */
+export function describeTarget(url: string | undefined): { host: string } {
+  return { host: urlHost(url) };
+}
+
+/**
+ * - "pglite": only when TRAINME_DB_DRIVER=pglite (dev/e2e; refused in production by client.ts).
+ * - "neon-http": a host ending in .neon.tech (Neon's HTTP driver, as before).
+ * - "postgres-js": any other host (Supabase transaction pooler, local Postgres).
+ */
+export function chooseDriver(env: DriverEnv): DriverName {
+  if (env.TRAINME_DB_DRIVER === "pglite") return "pglite";
+  const host = urlHost(env.DATABASE_URL);
+  return host.endsWith(".neon.tech") ? "neon-http" : "postgres-js";
+}
+
+export type PostgresOptions = {
+  prepare: false;
+  max: 1;
+  idle_timeout: number;
+  connect_timeout: number;
+  ssl?: "require";
+  onnotice: () => void;
+};
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+/**
+ * postgres-js options for a serverless function talking to Supabase's transaction pooler (port 6543):
+ * the pooler cannot keep prepared statements between transactions (prepare: false), and each
+ * function instance holds at most one connection. SSL is required unless the host is local.
+ */
+export function postgresOptions(url: string): PostgresOptions {
+  const host = urlHost(url);
+  // onnotice: postgres-js logs server NOTICEs (e.g. "schema already exists, skipping") by default.
+  const opts: PostgresOptions = { prepare: false, max: 1, idle_timeout: 20, connect_timeout: 10, onnotice: () => {} };
+  if (!LOCAL_HOSTS.has(host)) opts.ssl = "require";
+  return opts;
+}

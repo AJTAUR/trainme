@@ -3,10 +3,12 @@
  *
  * Trap this guards: a terminal that ran the local dev setup still has
  * TRAINME_DB_DRIVER=pglite exported, so "seeding production" from it would
- * silently write the LOCAL PGlite folder instead of Neon. Such runs are refused
+ * silently write the LOCAL PGlite folder instead of the real database. Such runs are refused
  * unless `--local` says that is intended. Otherwise the target host is printed
- * (host only: the user name and password in DATABASE_URL are never shown).
+ * (host only: the user name and password in DATABASE_URL are never shown) with the driver getDb() will use.
  */
+import { chooseDriver, describeTarget, type DriverName } from "../src/db/driver";
+
 export type DbTarget = { ok: true; label: string } | { ok: false; message: string };
 
 export function dbTarget(env: Record<string, string | undefined>, argv: string[]): DbTarget {
@@ -16,7 +18,7 @@ export function dbTarget(env: Record<string, string | undefined>, argv: string[]
     return {
       ok: false,
       message:
-        "TRAINME_DB_DRIVER=pglite is set in this terminal, so this would write the LOCAL dev database, not Neon. " +
+        "TRAINME_DB_DRIVER=pglite is set in this terminal, so this would write the LOCAL dev database, not the real one (Supabase/Neon). " +
         "Open a fresh terminal (TRAINME_DB_DRIVER must not be set) to change the real database, " +
         "or add --local to write the local one on purpose.",
     };
@@ -25,11 +27,16 @@ export function dbTarget(env: Record<string, string | undefined>, argv: string[]
     return { ok: false, message: "--local was given but TRAINME_DB_DRIVER=pglite is not set; refusing to write DATABASE_URL instead." };
   }
   const url = env.DATABASE_URL;
-  if (!url) return { ok: false, message: "DATABASE_URL is not set (put it in .env.local; see docs/deploy.md section 7)." };
+  if (!url) return { ok: false, message: "DATABASE_URL is not set (put it in .env.local; see docs/deploy.md, Alternative: from a computer)." };
   let host: string;
-  try { host = new URL(url).hostname; } catch { host = ""; }
-  if (!host) return { ok: false, message: "DATABASE_URL is not a valid postgres:// URL (value not shown)." };
-  return { ok: true, label: `database host ${host}` };
+  let driver: DriverName;
+  try {
+    host = describeTarget(url).host;
+    driver = chooseDriver({ TRAINME_DB_DRIVER: env.TRAINME_DB_DRIVER, DATABASE_URL: url });
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  }
+  return { ok: true, label: `database host ${host} (driver: ${driver})` };
 }
 
 /** Prints the target or exits with the refusal. Call before any write. */

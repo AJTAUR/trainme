@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDb, resetDbForTests } from "./client";
+import { currentDriverForTests, getDb, resetDbForTests } from "./client";
 import { users } from "./schema";
 
 describe("getDb pglite driver (dev/e2e only)", () => {
@@ -48,5 +48,60 @@ describe("getDb pglite driver (dev/e2e only)", () => {
     vi.stubEnv("TRAINME_DB_DRIVER", "");
     vi.stubEnv("DATABASE_URL", "");
     expect(() => getDb()).toThrow(/DATABASE_URL/);
+  });
+});
+
+describe("getDb driver choice (no connection is opened by getDb itself)", () => {
+  beforeEach(() => resetDbForTests());
+  afterEach(() => { vi.unstubAllEnvs(); resetDbForTests(); });
+
+  it("builds a postgres-js database for a Supabase pooler URL without connecting", () => {
+    vi.stubEnv("TRAINME_DB_DRIVER", "");
+    vi.stubEnv("DATABASE_URL", "postgresql://postgres.abc:pw@aws-0-eu-central-1.pooler.supabase.com:6543/postgres");
+    const db = getDb();
+    expect(db).toBeDefined();
+    expect(currentDriverForTests()).toBe("postgres-js");
+  });
+
+  it("builds the Neon HTTP database for a neon.tech URL", () => {
+    vi.stubEnv("TRAINME_DB_DRIVER", "");
+    vi.stubEnv("DATABASE_URL", "postgres://o:pw@ep-x-1.us-east-2.aws.neon.tech/neondb?sslmode=require");
+    getDb();
+    expect(currentDriverForTests()).toBe("neon-http");
+  });
+
+  it("fails clearly on an unparsable DATABASE_URL, without echoing it", () => {
+    vi.stubEnv("TRAINME_DB_DRIVER", "");
+    vi.stubEnv("DATABASE_URL", "garbage hunter2");
+    expect(() => getDb()).toThrow(/not a valid postgres/);
+    expect(() => getDb()).not.toThrow(/hunter2/);
+  });
+});
+
+
+describe("client module import", () => {
+  it("does not read DATABASE_URL at import time", async () => {
+    vi.resetModules();
+    const env = process.env;
+    const reads: string[] = [];
+    process.env = new Proxy(env, { get(t, k) { if (k === "DATABASE_URL") reads.push(String(k)); return Reflect.get(t, k); } });
+    try {
+      await import("./client");
+    } finally {
+      process.env = env;
+    }
+    expect(reads).toEqual([]);
+  });
+
+  it("reuses one postgres-js database per URL (kept on globalThis)", () => {
+    resetDbForTests();
+    vi.stubEnv("TRAINME_DB_DRIVER", "");
+    vi.stubEnv("DATABASE_URL", "postgresql://postgres.abc:pw@aws-0-us-east-1.pooler.supabase.com:6543/postgres");
+    const a = getDb();
+    resetDbForTests();
+    const b = getDb();
+    expect(b).toBe(a);
+    vi.unstubAllEnvs();
+    resetDbForTests();
   });
 });

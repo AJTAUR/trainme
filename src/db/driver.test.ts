@@ -1,0 +1,69 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { chooseDriver, describeTarget, postgresOptions } from "./driver";
+
+const NEON = "postgres://owner:pw@ep-cool-name-123456.us-east-2.aws.neon.tech/neondb?sslmode=require";
+const SUPABASE_POOLER = "postgresql://postgres.abcdefghijklmnop:s3cr3t@aws-0-us-east-1.pooler.supabase.com:6543/postgres";
+const SUPABASE_DIRECT = "postgresql://postgres:pw@db.abcdefghijklmnop.supabase.co:5432/postgres";
+const LOCAL = "postgres://postgres:pw@localhost:5432/trainme";
+
+describe("chooseDriver", () => {
+  it.each([
+    ["neon host", { DATABASE_URL: NEON }, "neon-http"],
+    ["supabase transaction pooler", { DATABASE_URL: SUPABASE_POOLER }, "postgres-js"],
+    ["supabase direct host", { DATABASE_URL: SUPABASE_DIRECT }, "postgres-js"],
+    ["localhost", { DATABASE_URL: LOCAL }, "postgres-js"],
+    ["pglite flag wins over any URL", { TRAINME_DB_DRIVER: "pglite", DATABASE_URL: NEON }, "pglite"],
+    ["pglite flag without a URL", { TRAINME_DB_DRIVER: "pglite" }, "pglite"],
+    ["other TRAINME_DB_DRIVER values are ignored (as before)", { TRAINME_DB_DRIVER: "neon", DATABASE_URL: LOCAL }, "postgres-js"],
+    ["a host merely containing neon.tech is not neon", { DATABASE_URL: "postgres://u:p@neon.tech.evil.example/db" }, "postgres-js"],
+  ] as const)("%s", (_name, env, expected) => {
+    expect(chooseDriver(env)).toBe(expected);
+  });
+
+  it("throws a clear error for a missing URL (only when asked to choose)", () => {
+    expect(() => chooseDriver({})).toThrow(/DATABASE_URL is not set/);
+    expect(() => chooseDriver({ DATABASE_URL: "" })).toThrow(/DATABASE_URL is not set/);
+  });
+
+  it("throws for an unparsable URL without echoing it", () => {
+    let message = "";
+    try { chooseDriver({ DATABASE_URL: "not a url hunter2" }); } catch (e) { message = (e as Error).message; }
+    expect(message).toMatch(/not a valid postgres/);
+    expect(message).not.toMatch(/hunter2/);
+  });
+});
+
+describe("describeTarget (safe to show: host only)", () => {
+  it("returns only the host, never the user or password", () => {
+    const t = describeTarget(SUPABASE_POOLER);
+    expect(t).toEqual({ host: "aws-0-us-east-1.pooler.supabase.com" });
+    expect(JSON.stringify(t)).not.toMatch(/s3cr3t|abcdefghijklmnop/);
+  });
+
+  it("throws without echoing an unparsable or missing value", () => {
+    expect(() => describeTarget(undefined)).toThrow(/DATABASE_URL is not set/);
+    expect(() => describeTarget("x hunter2")).toThrow(/not a valid postgres/);
+    expect(() => describeTarget("x hunter2")).not.toThrow(/hunter2/);
+  });
+});
+
+describe("postgresOptions (serverless + Supabase transaction pooler)", () => {
+  it("disables prepared statements and keeps a single connection", () => {
+    const o = postgresOptions(SUPABASE_POOLER);
+    expect(o.prepare).toBe(false);
+    expect(o.max).toBe(1);
+    expect(o.idle_timeout).toBe(20);
+    expect(o.connect_timeout).toBe(10);
+  });
+
+  it("requires SSL for a remote host", () => {
+    expect(postgresOptions(SUPABASE_POOLER).ssl).toBe("require");
+    expect(postgresOptions(SUPABASE_DIRECT).ssl).toBe("require");
+  });
+
+  it("does not force SSL for localhost / 127.0.0.1", () => {
+    expect(postgresOptions(LOCAL).ssl).toBeUndefined();
+    expect(postgresOptions("postgres://u:p@127.0.0.1:5432/db").ssl).toBeUndefined();
+  });
+});

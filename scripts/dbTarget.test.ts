@@ -7,8 +7,15 @@ const NEON = "postgres://owner:s3cr3t-pa55@ep-cool-name-123456.us-east-2.aws.neo
 describe("dbTarget (which database a write script is about to change)", () => {
   it("names the Neon host only, never the user or password", () => {
     const t = dbTarget({ DATABASE_URL: NEON }, []);
-    expect(t).toEqual({ ok: true, label: "database host ep-cool-name-123456.us-east-2.aws.neon.tech" });
+    expect(t).toEqual({ ok: true, label: "database host ep-cool-name-123456.us-east-2.aws.neon.tech (driver: neon-http)" });
     expect(JSON.stringify(t)).not.toMatch(/s3cr3t|owner/);
+  });
+
+  it("names a Supabase pooler host and the postgres-js driver, never the user or password", () => {
+    const url = "postgresql://postgres.abcdefgh:s3cr3t-pa55@aws-0-eu-central-1.pooler.supabase.com:6543/postgres";
+    const t = dbTarget({ DATABASE_URL: url }, []);
+    expect(t).toEqual({ ok: true, label: "database host aws-0-eu-central-1.pooler.supabase.com (driver: postgres-js)" });
+    expect(JSON.stringify(t)).not.toMatch(/s3cr3t|abcdefgh/);
   });
 
   it("refuses when TRAINME_DB_DRIVER=pglite is set without --local (the local dev database trap)", () => {

@@ -1,7 +1,7 @@
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { eq } from "drizzle-orm";
-import { getDb } from "../src/db/client";
+import { closeDb, getDb } from "../src/db/client";
 import { users } from "../src/db/schema";
 import { hashPassword } from "../src/lib/auth";
 import { requireDbTarget } from "./dbTarget";
@@ -43,4 +43,6 @@ async function main() {
   }
 }
 
-main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });
+main()
+  .then(() => closeDb())
+  .catch(async (e) => { console.error(e instanceof Error ? e.message : e); await closeDb().catch(() => {}); process.exit(1); });

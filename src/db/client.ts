@@ -1,14 +1,18 @@
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
+import { drizzle as drizzlePostgres } from "drizzle-orm/postgres-js";
 import { drizzle as drizzleProxy } from "drizzle-orm/pg-proxy";
 import type { PgDatabase } from "drizzle-orm/pg-core";
+import postgres from "postgres";
 import * as schema from "./schema";
+import { chooseDriver, postgresOptions, type DriverName } from "./driver";
 
-// Shared base type: satisfied by both the Neon driver and PGlite (tests).
+// Shared base type: satisfied by the Neon, postgres-js (Supabase) and PGlite drivers.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Db = PgDatabase<any, typeof schema>;
 
 let cached: Db | undefined;
+let cachedDriver: DriverName | undefined;
 
 /**
  * DEV/E2E ONLY: a file-backed PGlite (see TRAINME_DB_DRIVER=pglite). The PGlite module is
@@ -29,20 +33,72 @@ function createPgliteDb(): Db {
   return drizzleProxy(run, { schema }) as unknown as Db;
 }
 
-/** Lazily connects using DATABASE_URL (never read at import time). */
+/**
+ * postgres-js for Supabase (transaction pooler) or any other standard Postgres. Creating the client
+ * opens no connection (that happens on the first query). One client per URL is kept on globalThis
+ * so Next dev hot reloads and warm serverless instances reuse it instead of opening more.
+ */
+const PG_GLOBAL_KEY = Symbol.for("trainme.postgres.clients");
+type PgEntry = { db: Db; end: () => Promise<void> };
+type PgHolder = { [PG_GLOBAL_KEY]?: Map<string, PgEntry> };
+
+function pgClients(): Map<string, PgEntry> {
+  const holder = globalThis as unknown as PgHolder;
+  return (holder[PG_GLOBAL_KEY] ??= new Map());
+}
+
+function createPostgresJsDb(url: string): Db {
+  const map = pgClients();
+  let entry = map.get(url);
+  if (!entry) {
+    const client = postgres(url, postgresOptions(url));
+    entry = { db: drizzlePostgres(client, { schema }) as unknown as Db, end: () => client.end({ timeout: 5 }) };
+    map.set(url, entry);
+  }
+  return entry.db;
+}
+
+/**
+ * Lazily builds the database for DATABASE_URL (never read at import time, never at build time).
+ * Which driver: see chooseDriver in ./driver. Building it does not open a connection.
+ */
 export function getDb(): Db {
   if (cached) return cached;
-  if (process.env.TRAINME_DB_DRIVER === "pglite") {
+  const env = { TRAINME_DB_DRIVER: process.env.TRAINME_DB_DRIVER, DATABASE_URL: process.env.DATABASE_URL };
+  const driver = chooseDriver(env);
+  if (driver === "pglite") {
     cached = createPgliteDb();
-    return cached;
+  } else if (driver === "neon-http") {
+    cached = drizzle(neon(env.DATABASE_URL!), { schema }) as unknown as Db;
+  } else {
+    cached = createPostgresJsDb(env.DATABASE_URL!);
   }
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL is not set");
-  cached = drizzle(neon(url), { schema }) as unknown as Db;
+  cachedDriver = driver;
   return cached;
+}
+
+/** Which driver getDb() uses (setup migrations pick the matching migrator). Calls getDb(). */
+export function activeDriver(): DriverName {
+  getDb();
+  return cachedDriver!;
+}
+
+/** Scripts: close postgres-js connections so the process can exit (no-op for other drivers). */
+export async function closeDb(): Promise<void> {
+  const map = pgClients();
+  for (const entry of map.values()) await entry.end();
+  map.clear();
+  cached = undefined;
+  cachedDriver = undefined;
+}
+
+/** Test hook: which driver the cached database uses. */
+export function currentDriverForTests(): DriverName | undefined {
+  return cachedDriver;
 }
 
 /** Test hook: forget the cached connection so env changes take effect. */
 export function resetDbForTests(): void {
   cached = undefined;
+  cachedDriver = undefined;
 }

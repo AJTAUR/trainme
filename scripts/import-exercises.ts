@@ -73,9 +73,13 @@ async function main() {
     console.log(`dry run: fetched ${exercises.length} exercises at ${lock.sha}; no DB writes`);
     return;
   }
-  const { getDb } = await import("../src/db/client");
-  const n = await importExercises(getDb(), exercises, lock.sha);
-  console.log(`Imported ${n} exercises at ${lock.sha}`);
+  const { closeDb, getDb } = await import("../src/db/client");
+  try {
+    const n = await importExercises(getDb(), exercises, lock.sha);
+    console.log(`Imported ${n} exercises at ${lock.sha}`);
+  } finally {
+    await closeDb();
+  }
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
