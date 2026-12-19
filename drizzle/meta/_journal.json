@@ -29,6 +29,13 @@
       "when": 1796865479236,
       "tag": "0003_push_jobs_last_seq",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797671928523,
+      "tag": "0004_row_level_security",
+      "breakpoints": true
     }
   ]
 }

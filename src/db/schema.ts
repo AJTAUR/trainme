@@ -31,7 +31,7 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
   createdAt: tstz("created_at").notNull().defaultNow(),
-});
+}).enableRLS();
 
 export const settings = pgTable(
   "settings",
@@ -43,7 +43,7 @@ export const settings = pgTable(
     autoRest: boolean("auto_rest").notNull().default(false),
   },
   (t) => [check("settings_units_check", sql`${t.units} in ('lb','kg')`)],
-);
+).enableRLS();
 
 export const exerciseBank = pgTable("exercise_bank", {
   id: text("id").primaryKey(),
@@ -56,14 +56,14 @@ export const exerciseBank = pgTable("exercise_bank", {
   imagePaths: text("image_paths").array().notNull().default(sql`'{}'::text[]`),
   mediaUrl: text("media_url"),
   sourceSha: text("source_sha"),
-});
+}).enableRLS();
 
 export const workoutTemplates = pgTable("workout_templates", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   createdAt: tstz("created_at").notNull().defaultNow(),
   updatedAt: tstz("updated_at").notNull().defaultNow(),
-});
+}).enableRLS();
 
 export const workoutTemplateItems = pgTable(
   "workout_template_items",
@@ -88,7 +88,7 @@ export const workoutTemplateItems = pgTable(
     ),
     index("wti_template_idx").on(t.templateId),
   ],
-);
+).enableRLS();
 
 export const scheduleVersions = pgTable("schedule_versions", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -96,7 +96,7 @@ export const scheduleVersions = pgTable("schedule_versions", {
   weekdays: integer("weekdays").array().notNull(),
   templateId: uuid("template_id").references(() => workoutTemplates.id, { onDelete: "set null" }),
   createdAt: tstz("created_at").notNull().defaultNow(),
-});
+}).enableRLS();
 
 export const scheduleOverrides = pgTable(
   "schedule_overrides",
@@ -106,7 +106,7 @@ export const scheduleOverrides = pgTable(
     scheduled: boolean("scheduled").notNull(),
   },
   (t) => [unique("schedule_overrides_date_unique").on(t.date)],
-);
+).enableRLS();
 
 export const sessions = pgTable(
   "sessions",
@@ -124,7 +124,7 @@ export const sessions = pgTable(
     check("sessions_status_check", sql`${t.status} in ('active','paused','completed','abandoned')`),
     index("sessions_started_idx").on(t.startedAt),
   ],
-);
+).enableRLS();
 
 export const sessionExercises = pgTable(
   "session_exercises",
@@ -144,7 +144,7 @@ export const sessionExercises = pgTable(
     ),
     index("se_session_idx").on(t.sessionId),
   ],
-);
+).enableRLS();
 
 export const sessionSets = pgTable(
   "session_sets",
@@ -169,14 +169,14 @@ export const sessionSets = pgTable(
     check("ss_unit_check", sql`${t.unit} in ('lb','kg')`),
     index("ss_exercise_idx").on(t.sessionExerciseId),
   ],
-);
+).enableRLS();
 
 export const pushSubscriptions = pgTable("push_subscriptions", {
   id: uuid("id").primaryKey().defaultRandom(),
   endpoint: text("endpoint").notNull().unique(),
   keys: jsonb("keys").$type<{ p256dh: string; auth: string }>().notNull(),
   createdAt: tstz("created_at").notNull().defaultNow(),
-});
+}).enableRLS();
 
 /** One scheduled QStash push per timed set (keyed by the client's set id). */
 export const pushJobs = pgTable("push_jobs", {
@@ -190,7 +190,7 @@ export const pushJobs = pgTable("push_jobs", {
   createdAt: tstz("created_at").notNull().defaultNow(),
   cancelledAt: tstz("cancelled_at"),
   sentAt: tstz("sent_at"),
-});
+}).enableRLS();
 
 export const loginAttempts = pgTable(
   "login_attempts",
@@ -200,4 +200,4 @@ export const loginAttempts = pgTable(
     attemptedAt: tstz("attempted_at").notNull().defaultNow(),
   },
   (t) => [index("login_attempts_key_idx").on(t.key, t.attemptedAt)],
-);
+).enableRLS();
