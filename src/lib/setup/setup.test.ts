@@ -146,6 +146,11 @@ describe("setup with the right token", () => {
     expect(JSON.stringify(body)).not.toMatch(/s3cr3t|postgres\.abc/);
   });
 
+  it("shows the POSTGRES_URL host when DATABASE_URL is not set", async () => {
+    const p = makeDeps(db, { env: { SETUP_TOKEN: TOKEN, POSTGRES_URL: "postgres://postgres.abc:s3cr3t@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?supa=base-pooler.x" } });
+    expect((await (await p.handlers.status(req("GET", TOKEN))).json()).target).toEqual({ host: "aws-0-eu-west-1.pooler.supabase.com" });
+  });
+
   it("migrate creates the tables and is idempotent", async () => {
     const a = await h.handlers.migrate(req("POST", TOKEN));
     expect(a.status).toBe(200);
@@ -275,7 +280,7 @@ describe("setup with the right token", () => {
 
 describe("describeDbError (plain words, never the raw error)", () => {
   it("no double period after our own configuration message", () => {
-    expect(describeDbError(new Error("DATABASE_URL is not a valid postgres:// URL (value not shown)."))).not.toMatch(/\.\./);
+    expect(describeDbError(new Error("DATABASE_URL (or POSTGRES_URL) is not a valid postgres:// URL (value not shown)."))).not.toMatch(/\.\./);
   });
 
   it.each([
@@ -283,7 +288,8 @@ describe("describeDbError (plain words, never the raw error)", () => {
     [{ code: "ENOTFOUND" }, /host/i],
     [{ code: "CONNECT_TIMEOUT" }, /Transaction pooler/],
     [{ cause: { code: "28P01" } }, /password/i],
-    [new Error("DATABASE_URL is not set"), /DATABASE_URL is not set/],
+    [new Error("DATABASE_URL is not set (and neither is POSTGRES_URL)"), /DATABASE_URL is not set/],
+    [new Error("DATABASE_URL (or POSTGRES_URL) is not a valid postgres:// URL (value not shown)."), /is not a valid postgres/],
     [new Error("postgres://u:hunter2@h/db exploded"), /Transaction pooler/],
   ])("%o", (err, message) => {
     const text = describeDbError(err);

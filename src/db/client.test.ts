@@ -70,6 +70,14 @@ describe("getDb driver choice (no connection is opened by getDb itself)", () => 
     expect(currentDriverForTests()).toBe("neon-http");
   });
 
+  it.each([[""], [undefined]])("uses POSTGRES_URL when DATABASE_URL is %j", (value) => {
+    vi.stubEnv("TRAINME_DB_DRIVER", "");
+    vi.stubEnv("DATABASE_URL", value);
+    vi.stubEnv("POSTGRES_URL", "postgres://postgres.abc:pw@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require&supa=base-pooler.x");
+    getDb();
+    expect(currentDriverForTests()).toBe("postgres-js");
+  });
+
   it("fails clearly on an unparsable DATABASE_URL, without echoing it", () => {
     vi.stubEnv("TRAINME_DB_DRIVER", "");
     vi.stubEnv("DATABASE_URL", "garbage hunter2");
@@ -80,11 +88,11 @@ describe("getDb driver choice (no connection is opened by getDb itself)", () => 
 
 
 describe("client module import", () => {
-  it("does not read DATABASE_URL at import time", async () => {
+  it("does not read DATABASE_URL or POSTGRES_URL at import time", async () => {
     vi.resetModules();
     const env = process.env;
     const reads: string[] = [];
-    process.env = new Proxy(env, { get(t, k) { if (k === "DATABASE_URL") reads.push(String(k)); return Reflect.get(t, k); } });
+    process.env = new Proxy(env, { get(t, k) { if (k === "DATABASE_URL" || k === "POSTGRES_URL") reads.push(String(k)); return Reflect.get(t, k); } });
     try {
       await import("./client");
     } finally {

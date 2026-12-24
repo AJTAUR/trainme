@@ -18,6 +18,11 @@ describe("dbTarget (which database a write script is about to change)", () => {
     expect(JSON.stringify(t)).not.toMatch(/s3cr3t|abcdefgh/);
   });
 
+  it("uses POSTGRES_URL when DATABASE_URL is not set", () => {
+    const url = "postgres://postgres.abcdefgh:s3cr3t-pa55@aws-0-us-east-1.pooler.supabase.com:6543/postgres?supa=base-pooler.x";
+    expect(dbTarget({ POSTGRES_URL: url }, [])).toEqual({ ok: true, label: "database host aws-0-us-east-1.pooler.supabase.com (driver: postgres-js)" });
+  });
+
   it("refuses when TRAINME_DB_DRIVER=pglite is set without --local (the local dev database trap)", () => {
     const t = dbTarget({ TRAINME_DB_DRIVER: "pglite", TRAINME_PGLITE_DIR: ".pglite", DATABASE_URL: NEON }, []);
     expect(t.ok).toBe(false);

@@ -5,9 +5,9 @@
  * TRAINME_DB_DRIVER=pglite exported, so "seeding production" from it would
  * silently write the LOCAL PGlite folder instead of the real database. Such runs are refused
  * unless `--local` says that is intended. Otherwise the target host is printed
- * (host only: the user name and password in DATABASE_URL are never shown) with the driver getDb() will use.
+ * (host only: the user name and password in the address are never shown) with the driver getDb() will use.
  */
-import { chooseDriver, describeTarget, type DriverName } from "../src/db/driver";
+import { chooseDriver, describeTarget, getDatabaseUrl, type DriverName } from "../src/db/driver";
 
 export type DbTarget = { ok: true; label: string } | { ok: false; message: string };
 
@@ -24,10 +24,10 @@ export function dbTarget(env: Record<string, string | undefined>, argv: string[]
     };
   }
   if (local) {
-    return { ok: false, message: "--local was given but TRAINME_DB_DRIVER=pglite is not set; refusing to write DATABASE_URL instead." };
+    return { ok: false, message: "--local was given but TRAINME_DB_DRIVER=pglite is not set; refusing to write the DATABASE_URL / POSTGRES_URL database instead." };
   }
-  const url = env.DATABASE_URL;
-  if (!url) return { ok: false, message: "DATABASE_URL is not set (put it in .env.local; see docs/deploy.md, Alternative: from a computer)." };
+  const url = getDatabaseUrl(env);
+  if (!url) return { ok: false, message: "DATABASE_URL is not set, and neither is POSTGRES_URL (put one in .env.local; see docs/deploy.md, Alternative: from a computer)." };
   let host: string;
   let driver: DriverName;
   try {

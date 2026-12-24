@@ -6,15 +6,15 @@
  * Route files under src/app/api/setup only wire these to real dependencies (./deps.ts).
  */
 import type { Db } from "@/db/client";
-import type { DriverName } from "@/db/driver";
-import { describeTarget } from "@/db/driver";
+import type { DatabaseEnv, DriverName } from "@/db/driver";
+import { describeTarget, getDatabaseUrl } from "@/db/driver";
 import { fetchExercises, importExercises, type FetchLike } from "@/lib/exerciseImport";
 import { describeDbError, errorLabel, isMissingTable, isUniqueViolation } from "./errors";
 import { ALREADY_COMPLETE, createOwner } from "./owner";
 import { getSetupProgress } from "./status";
 import { SETUP_TOKEN_HEADER, WRONG_TOKEN_DELAY_MS, checkSetupToken, configuredSetupToken } from "./token";
 
-export type SetupEnv = { SETUP_TOKEN?: string; OWNER_EMAIL?: string; DATABASE_URL?: string };
+export type SetupEnv = DatabaseEnv & { SETUP_TOKEN?: string; OWNER_EMAIL?: string };
 
 export type SetupDeps = {
   getDb: () => Db;
@@ -55,7 +55,7 @@ function dbFailure(stage: string, err: unknown): Response {
 
 function target(deps: SetupDeps): { host: string } {
   if (deps.driver() === "pglite") return { host: "local development database (PGlite)" };
-  return describeTarget(deps.env.DATABASE_URL);
+  return describeTarget(getDatabaseUrl(deps.env));
 }
 
 export function createSetupHandlers(deps: SetupDeps) {

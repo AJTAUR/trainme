@@ -1,17 +1,39 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { chooseDriver, cleanPostgresUrl, describeTarget, postgresOptions } from "./driver";
+import { chooseDriver, cleanPostgresUrl, describeTarget, getDatabaseUrl, postgresOptions } from "./driver";
 
 const NEON = "postgres://owner:pw@ep-cool-name-123456.us-east-2.aws.neon.tech/neondb?sslmode=require";
 const SUPABASE_POOLER = "postgresql://postgres.abcdefghijklmnop:s3cr3t@aws-0-us-east-1.pooler.supabase.com:6543/postgres";
 const SUPABASE_DIRECT = "postgresql://postgres:pw@db.abcdefghijklmnop.supabase.co:5432/postgres";
 const LOCAL = "postgres://postgres:pw@localhost:5432/trainme";
 
+describe("getDatabaseUrl (DATABASE_URL, else POSTGRES_URL from Vercel's Supabase integration)", () => {
+  it("DATABASE_URL wins over POSTGRES_URL", () => {
+    expect(getDatabaseUrl({ DATABASE_URL: SUPABASE_POOLER, POSTGRES_URL: NEON })).toBe(SUPABASE_POOLER);
+  });
+
+  it.each([[undefined], [""], ["  \n"]])("POSTGRES_URL is used when DATABASE_URL is %j", (value) => {
+    expect(getDatabaseUrl({ DATABASE_URL: value, POSTGRES_URL: SUPABASE_POOLER })).toBe(SUPABASE_POOLER);
+  });
+
+  it("undefined when neither is set; the direct and Prisma variants are never used", () => {
+    expect(getDatabaseUrl({})).toBeUndefined();
+    expect(getDatabaseUrl({ POSTGRES_URL: " " })).toBeUndefined();
+    const others = { POSTGRES_URL_NON_POOLING: SUPABASE_DIRECT, POSTGRES_PRISMA_URL: SUPABASE_POOLER };
+    expect(getDatabaseUrl(others as Record<string, string>)).toBeUndefined();
+  });
+
+  it("drops whitespace pasted around the value", () => {
+    expect(getDatabaseUrl({ DATABASE_URL: ` ${SUPABASE_POOLER}\n` })).toBe(SUPABASE_POOLER);
+  });
+});
+
 describe("chooseDriver", () => {
   it.each([
     ["neon host", { DATABASE_URL: NEON }, "neon-http"],
     ["supabase transaction pooler", { DATABASE_URL: SUPABASE_POOLER }, "postgres-js"],
     ["supabase direct host", { DATABASE_URL: SUPABASE_DIRECT }, "postgres-js"],
+    ["POSTGRES_URL alone", { POSTGRES_URL: SUPABASE_POOLER }, "postgres-js"],
     ["localhost", { DATABASE_URL: LOCAL }, "postgres-js"],
     ["pglite flag wins over any URL", { TRAINME_DB_DRIVER: "pglite", DATABASE_URL: NEON }, "pglite"],
     ["pglite flag without a URL", { TRAINME_DB_DRIVER: "pglite" }, "pglite"],
@@ -23,6 +45,7 @@ describe("chooseDriver", () => {
 
   it("throws a clear error for a missing URL (only when asked to choose)", () => {
     expect(() => chooseDriver({})).toThrow(/DATABASE_URL is not set/);
+    expect(() => chooseDriver({})).toThrow(/POSTGRES_URL/);
     expect(() => chooseDriver({ DATABASE_URL: "" })).toThrow(/DATABASE_URL is not set/);
   });
 
@@ -73,6 +96,10 @@ describe("cleanPostgresUrl (drop ORM-only query params postgres-js would send as
     const u = new URL(cleanPostgresUrl(`${SUPABASE_POOLER}?pgbouncer=true&connection_limit=1&pool_timeout=0&schema=public&statement_cache_size=0&sslmode=require`));
     expect([...u.searchParams.keys()]).toEqual(["sslmode"]);
     expect(u.hostname).toBe("aws-0-us-east-1.pooler.supabase.com");
+  });
+
+  it("removes supa (added by the Vercel Supabase integration), keeps sslmode", () => {
+    expect(cleanPostgresUrl(`${SUPABASE_POOLER}?sslmode=require&supa=base-pooler.x`)).toBe(`${SUPABASE_POOLER}?sslmode=require`);
   });
 
   it("leaves a plain pooler URL unchanged", () => {

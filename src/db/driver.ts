@@ -4,14 +4,24 @@
  */
 export type DriverName = "pglite" | "neon-http" | "postgres-js";
 
-export type DriverEnv = { TRAINME_DB_DRIVER?: string; DATABASE_URL?: string };
+export type DatabaseEnv = { DATABASE_URL?: string; POSTGRES_URL?: string };
+export type DriverEnv = DatabaseEnv & { TRAINME_DB_DRIVER?: string };
+
+/**
+ * The one place that decides which variable holds the database address: DATABASE_URL, else
+ * POSTGRES_URL (the pooled address Vercel's Supabase integration adds). The integration's direct
+ * and Prisma variants are never used. Surrounding whitespace (phone paste) is dropped.
+ */
+export function getDatabaseUrl(env: DatabaseEnv = process.env as DatabaseEnv): string | undefined {
+  return env.DATABASE_URL?.trim() || env.POSTGRES_URL?.trim() || undefined;
+}
 
 /** Host of a postgres URL, or throws without echoing the value (it holds a password). */
 export function urlHost(url: string | undefined): string {
-  if (!url) throw new Error("DATABASE_URL is not set");
+  if (!url) throw new Error("DATABASE_URL is not set (and neither is POSTGRES_URL)");
   let host = "";
   try { host = new URL(url).hostname; } catch { /* reported below */ }
-  if (!host) throw new Error("DATABASE_URL is not a valid postgres:// URL (value not shown).");
+  if (!host) throw new Error("DATABASE_URL (or POSTGRES_URL) is not a valid postgres:// URL (value not shown).");
   return host;
 }
 
@@ -27,12 +37,15 @@ export function describeTarget(url: string | undefined): { host: string } {
  */
 export function chooseDriver(env: DriverEnv): DriverName {
   if (env.TRAINME_DB_DRIVER === "pglite") return "pglite";
-  const host = urlHost(env.DATABASE_URL);
+  const host = urlHost(getDatabaseUrl(env));
   return host.endsWith(".neon.tech") ? "neon-http" : "postgres-js";
 }
 
-/** Query params some ORM connection strings (Prisma: Supabase's "ORM" tab) add; not Postgres settings. */
-const ORM_ONLY_PARAMS = ["pgbouncer", "connection_limit", "pool_timeout", "schema", "statement_cache_size"];
+/**
+ * Query params added by ORM connection strings (Prisma: Supabase's "ORM" tab) and by Vercel's
+ * Supabase integration (`supa=base-pooler.x`); not Postgres settings.
+ */
+const NON_POSTGRES_PARAMS = ["pgbouncer", "connection_limit", "pool_timeout", "schema", "statement_cache_size", "supa"];
 
 /**
  * postgres-js sends every unknown query param as a startup parameter, and the server rejects
@@ -42,8 +55,8 @@ const ORM_ONLY_PARAMS = ["pgbouncer", "connection_limit", "pool_timeout", "schem
 export function cleanPostgresUrl(url: string): string {
   urlHost(url);
   const u = new URL(url);
-  if (!ORM_ONLY_PARAMS.some((k) => u.searchParams.has(k))) return url;
-  for (const k of ORM_ONLY_PARAMS) u.searchParams.delete(k);
+  if (!NON_POSTGRES_PARAMS.some((k) => u.searchParams.has(k))) return url;
+  for (const k of NON_POSTGRES_PARAMS) u.searchParams.delete(k);
   return u.toString();
 }
 

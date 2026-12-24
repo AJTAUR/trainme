@@ -5,7 +5,7 @@ import { drizzle as drizzleProxy } from "drizzle-orm/pg-proxy";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import postgres from "postgres";
 import * as schema from "./schema";
-import { chooseDriver, cleanPostgresUrl, postgresOptions, type DriverName } from "./driver";
+import { chooseDriver, cleanPostgresUrl, getDatabaseUrl, postgresOptions, type DriverName } from "./driver";
 
 // Shared base type: satisfied by the Neon, postgres-js (Supabase) and PGlite drivers.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -60,19 +60,19 @@ function createPostgresJsDb(rawUrl: string): Db {
 }
 
 /**
- * Lazily builds the database for DATABASE_URL (never read at import time, never at build time).
+ * Lazily builds the database for getDatabaseUrl() (never read at import time, never at build time).
  * Which driver: see chooseDriver in ./driver. Building it does not open a connection.
  */
 export function getDb(): Db {
   if (cached) return cached;
-  const env = { TRAINME_DB_DRIVER: process.env.TRAINME_DB_DRIVER, DATABASE_URL: process.env.DATABASE_URL };
-  const driver = chooseDriver(env);
+  const url = getDatabaseUrl();
+  const driver = chooseDriver({ TRAINME_DB_DRIVER: process.env.TRAINME_DB_DRIVER, DATABASE_URL: url });
   if (driver === "pglite") {
     cached = createPgliteDb();
   } else if (driver === "neon-http") {
-    cached = drizzle(neon(env.DATABASE_URL!), { schema }) as unknown as Db;
+    cached = drizzle(neon(url!), { schema }) as unknown as Db;
   } else {
-    cached = createPostgresJsDb(env.DATABASE_URL!);
+    cached = createPostgresJsDb(url!);
   }
   cachedDriver = driver;
   return cached;
