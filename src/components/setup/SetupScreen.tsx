@@ -6,6 +6,8 @@ type Status = {
   exercises: number;
   hasOwner: boolean;
   ownerEmailHint: string | null;
+  /** An optional SETUP_TOKEN is set in Vercel (told only after a valid proof). */
+  tokenConfigured: boolean;
   target: { host: string };
 };
 
@@ -15,12 +17,12 @@ const NETWORK_ERROR = "Could not reach TrainMe. Check your signal and try again.
 
 /**
  * One-time setup for a phone-only deploy (docs/deploy.md): create tables, load exercises,
- * create the owner login. The setup token lives only in this component's state (never in
- * storage or a URL) and is sent in the x-setup-token header. Steps unlock from the server's
- * status, so a reload resumes where it stopped once the token is typed again.
+ * create the owner login. The typed proof (database password or SETUP_TOKEN) lives only in this
+ * component's state (never in storage or a URL) and is sent in the x-setup-token header. Steps unlock from the server's
+ * status, so a reload resumes where it stopped once it is typed again.
  */
 export function SetupScreen() {
-  const [token, setToken] = useState("");
+  const [proof, setProof] = useState("");
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"" | "status" | "migrate" | "exercises" | "owner">("");
@@ -32,7 +34,7 @@ export function SetupScreen() {
   async function call(path: string, method: "GET" | "POST", body?: unknown): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
     const res = await fetch(path, {
       method,
-      headers: { "x-setup-token": token, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      headers: { "x-setup-token": proof, ...(body === undefined ? {} : { "content-type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
     });
@@ -46,7 +48,7 @@ export function SetupScreen() {
     const r = await call("/api/setup/status", "GET");
     if (r.data.disabled) {
       setStatus(null);
-      setError("Setup is turned off. Add a SETUP_TOKEN variable (24 or more characters) in Vercel, redeploy, then open this page again.");
+      setError("The database is not configured. In Vercel add DATABASE_URL (the Supabase Transaction pooler address, with your database password of at least 8 characters in it), redeploy, then open this page again.");
       return false;
     }
     if (!r.ok) {
@@ -67,8 +69,12 @@ export function SetupScreen() {
     setBusy("");
   }
 
-  const onToken = (e: FormEvent) => {
+  const onProof = (e: FormEvent) => {
     e.preventDefault();
+    if (/[^\x20-\x7e]/.test(proof)) { // fetch cannot put these in a header
+      setError("This page cannot send some of those characters. Reset your Supabase database password to letters and numbers, update the address in Vercel and redeploy.");
+      return;
+    }
     void run("status", async () => { await refresh(); });
   };
 
@@ -98,15 +104,20 @@ export function SetupScreen() {
   const button = "min-h-12 w-full rounded-lg bg-white px-4 text-base font-semibold text-slate-900 disabled:bg-slate-700 disabled:text-slate-400";
   const alert = error ? <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{error}</p> : null;
 
+  const tokenReminder = status?.tokenConfigured ? (
+    <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-sm text-amber-200">
+      You can now remove the SETUP_TOKEN variable in Vercel. It is no longer needed.
+    </p>
+  ) : null;
+
   if (done) {
     return (
       <Shell>
         <h1 className="text-2xl font-semibold">Setup complete</h1>
         <p className="text-slate-300">Your login is ready.</p>
+        <p className="text-slate-300">Setup is finished and this page is now closed.</p>
         <a href="/login" className={`${button} flex items-center justify-center`}>Open the app</a>
-        <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-sm text-amber-200">
-          Now delete the SETUP_TOKEN variable in Vercel and redeploy.
-        </p>
+        {tokenReminder}
       </Shell>
     );
   }
@@ -115,13 +126,18 @@ export function SetupScreen() {
     return (
       <Shell>
         <h1 className="text-2xl font-semibold">Set up TrainMe</h1>
-        <p className="text-slate-300">Step 1. Type the SETUP_TOKEN value you saved in Vercel.</p>
-        <form onSubmit={onToken} className="flex flex-col gap-3">
-          <input type="password" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-            aria-label="Setup token" placeholder="Setup token" value={token}
-            onChange={(e) => setToken(e.target.value)} className={field} />
+        <p className="text-slate-300">Step 1. Prove this is your TrainMe.</p>
+        <form onSubmit={onProof} className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="setup-proof" className="text-sm text-slate-300">Database password</label>
+            <input id="setup-proof" type="password" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+              aria-describedby="setup-proof-help" value={proof} onChange={(e) => setProof(e.target.value)} className={field} />
+            <p id="setup-proof-help" className="text-sm text-slate-400">
+              The password you set for your Supabase database. (If you set a SETUP_TOKEN in Vercel, you can enter that instead.)
+            </p>
+          </div>
           {alert}
-          <button type="submit" disabled={!token || busy !== ""} className={button}>
+          <button type="submit" disabled={!proof || busy !== ""} className={button}>
             {busy === "status" ? "Checking..." : "Continue"}
           </button>
         </form>
@@ -135,9 +151,7 @@ export function SetupScreen() {
         <h1 className="text-2xl font-semibold">Setup is already complete</h1>
         <p className="text-slate-300">A login already exists. Sign in on the normal page.</p>
         <a href="/login" className={`${button} flex items-center justify-center`}>Open the app</a>
-        <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-sm text-amber-200">
-          Now delete the SETUP_TOKEN variable in Vercel and redeploy.
-        </p>
+        {tokenReminder}
       </Shell>
     );
   }

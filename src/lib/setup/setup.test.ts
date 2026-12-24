@@ -10,7 +10,7 @@ import { exerciseBank, settings, users } from "@/db/schema";
 import type { Db } from "@/db/client";
 import { verifyPassword } from "@/lib/auth";
 import type { SourceExercise } from "@/lib/exerciseImport";
-import { checkSetupToken, configuredSetupToken } from "./token";
+import { checkSetupProof, configuredSetupToken, setupProofs } from "./token";
 import { createSetupHandlers, type SetupDeps } from "./handlers";
 import { describeDbError } from "./errors";
 
@@ -69,8 +69,9 @@ describe("setup token", () => {
     expect(configuredSetupToken({ SETUP_TOKEN: `${TOKEN}\n` })).toBe(TOKEN);
     expect(configuredSetupToken({ SETUP_TOKEN: `  ${TOKEN} ` })).toBe(TOKEN);
     expect(configuredSetupToken({ SETUP_TOKEN: `${"x".repeat(23)} ` })).toBeNull();
-    expect(checkSetupToken(` ${TOKEN}\t`, TOKEN)).toBe(true);
-    expect(checkSetupToken("   ", TOKEN)).toBe(false);
+    const proofs = setupProofs({ SETUP_TOKEN: TOKEN });
+    expect(checkSetupProof(` ${TOKEN}\t`, proofs)).toBe(true);
+    expect(checkSetupProof("   ", proofs)).toBe(false);
   });
 
   it("an env token with a trailing newline still unlocks setup", async () => {
@@ -79,14 +80,89 @@ describe("setup token", () => {
   });
 
   it("compares in constant time on hashes (any length works, only the exact token matches)", () => {
-    expect(checkSetupToken(TOKEN, TOKEN)).toBe(true);
-    expect(checkSetupToken(`${TOKEN}x`, TOKEN)).toBe(false);
-    expect(checkSetupToken("", TOKEN)).toBe(false);
-    expect(checkSetupToken(null, TOKEN)).toBe(false);
+    const proofs = setupProofs({ SETUP_TOKEN: TOKEN });
+    expect(checkSetupProof(TOKEN, proofs)).toBe(true);
+    expect(checkSetupProof(`${TOKEN}x`, proofs)).toBe(false);
+    expect(checkSetupProof("", proofs)).toBe(false);
+    expect(checkSetupProof(null, proofs)).toBe(false);
   });
 });
 
-describe("setup disabled (SETUP_TOKEN unset or too short)", () => {
+describe("setup proof: the database password, or the optional SETUP_TOKEN", () => {
+  const DB_PASSWORD = "FakePassw0rd123";
+  const dbUrl = (password: string) => `postgresql://postgres.abcdefghijklmnop:${password}@aws-0-us-east-1.pooler.supabase.com:6543/postgres`;
+
+  it.each([
+    ["DATABASE_URL", { DATABASE_URL: dbUrl(DB_PASSWORD) }],
+    ["POSTGRES_URL", { POSTGRES_URL: `${dbUrl(DB_PASSWORD)}?sslmode=require&supa=base-pooler.x` }],
+    ["a too-short SETUP_TOKEN alongside", { SETUP_TOKEN: "short", DATABASE_URL: dbUrl(DB_PASSWORD) }],
+  ])("the database password alone runs the whole setup (%s)", async (_n, env) => {
+    const db = freshDb();
+    const { handlers, sleep } = makeDeps(db, { env });
+    const s = await handlers.status(req("GET", DB_PASSWORD));
+    expect(s.status).toBe(200);
+    expect(await s.json()).toMatchObject({ migrated: false, tokenConfigured: false });
+    expect((await handlers.migrate(req("POST", DB_PASSWORD))).status).toBe(200);
+    expect((await handlers.exercises(req("POST", DB_PASSWORD))).status).toBe(200);
+    const login = { email: "owner@example.com", password: PASSWORD };
+    expect((await handlers.owner(req("POST", DB_PASSWORD, login))).status).toBe(201);
+    // Once a login exists, a valid proof cannot create or replace it.
+    expect((await handlers.owner(req("POST", DB_PASSWORD, { ...login, email: "other@example.com" }))).status).toBe(409);
+    expect(await db.select({ email: users.email }).from(users)).toEqual([{ email: "owner@example.com" }]);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it("a wrong password: 401 with a plain message after 600 ms, no side effects", async () => {
+    const db = freshDb();
+    const { handlers, sleep, fetchSpy } = makeDeps(db, { env: { DATABASE_URL: dbUrl(DB_PASSWORD) } });
+    for (const run of [() => handlers.status(req("GET", "WrongPassw0rd")), ...[handlers.migrate, handlers.exercises, handlers.owner]
+      .map((stage) => () => stage(req("POST", "WrongPassw0rd", { email: "a@b.co", password: PASSWORD })))]) {
+      const r = await run();
+      expect(r.status).toBe(401);
+      expect(await r.json()).toEqual({ error: "That isn't right. Use your Supabase database password." });
+    }
+    expect(sleep.mock.calls).toEqual([[600], [600], [600], [600]]);
+    expect(await tableExists(db, "users")).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("special characters: percent-encoded in the address, typed plainly", async () => {
+    const { handlers } = makeDeps(freshDb(), { env: { DATABASE_URL: dbUrl("p%40ss%3Aw%2Fo%23rd%25") } });
+    expect((await handlers.status(req("GET", "p@ss:w/o#rd%"))).status).toBe(200);
+    expect((await handlers.status(req("GET", "p%40ss%3Aw%2Fo%23rd%25"))).status).toBe(401);
+  });
+
+  it.each([
+    ["shorter than 8", dbUrl("Seven77"), "Seven77"],
+    ["missing", "postgresql://postgres.abc@db.example.com:6543/postgres", ""],
+    ["still the placeholder", dbUrl("[YOUR-PASSWORD]"), "[YOUR-PASSWORD]"],
+    ["in an unparsable address", "garbage FakePassw0rd123", DB_PASSWORD],
+  ])("a database password that is %s is no proof: setup is off without SETUP_TOKEN", async (_n, url, typed) => {
+    const db = freshDb();
+    const { handlers } = makeDeps(db, { env: { DATABASE_URL: url } });
+    expect(await (await handlers.status(req("GET", typed))).json()).toEqual({ disabled: true });
+    expect((await handlers.migrate(req("POST", typed))).status).toBe(503);
+    expect(await tableExists(db, "users")).toBe(false);
+    // SETUP_TOKEN still works, and does not make the weak password a proof.
+    const both = makeDeps(db, { env: { SETUP_TOKEN: TOKEN, DATABASE_URL: url } });
+    expect((await both.handlers.migrate(req("POST", typed))).status).toBe(401);
+    expect((await both.handlers.migrate(req("POST", TOKEN))).status).toBe(200);
+  });
+
+  it("both configured: either works, and status contains neither", async () => {
+    const { handlers } = makeDeps(freshDb(), { env: { SETUP_TOKEN: TOKEN, DATABASE_URL: dbUrl(DB_PASSWORD) } });
+    for (const proof of [TOKEN, DB_PASSWORD, "WrongPassw0rd"]) {
+      const text = await (await handlers.status(req("GET", proof))).text();
+      expect(text).not.toContain(TOKEN);
+      expect(text).not.toContain(DB_PASSWORD);
+      expect(text).not.toContain("abcdefghijklmnop");
+      // Whether a token exists is only told after a valid proof.
+      expect(JSON.parse(text).tokenConfigured).toBe(proof === "WrongPassw0rd" ? undefined : true);
+    }
+  });
+});
+
+describe("setup disabled (SETUP_TOKEN unset or too short, no database address)", () => {
   it.each([[undefined], ["too-short-token"]])("SETUP_TOKEN=%s: status says disabled, stages answer 503", async (value) => {
     const db = freshDb();
     const { handlers, fetchSpy } = makeDeps(db, { env: { SETUP_TOKEN: value } });
@@ -140,7 +216,7 @@ describe("setup with the right token", () => {
     expect(r.status).toBe(200);
     const body = await r.json();
     expect(body).toEqual({
-      migrated: false, exercises: 0, hasOwner: false,
+      migrated: false, exercises: 0, hasOwner: false, tokenConfigured: true,
       ownerEmailHint: "owner@example.com", target: { host: "aws-0-us-east-1.pooler.supabase.com" },
     });
     expect(JSON.stringify(body)).not.toMatch(/s3cr3t|postgres\.abc/);

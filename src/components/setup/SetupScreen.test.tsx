@@ -2,16 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SetupScreen } from "./SetupScreen";
 
-const TOKEN = "a-very-long-setup-token-123456";
+const TOKEN = "FakePassw0rd123";
 const HOST = "aws-0-us-east-1.pooler.supabase.com";
-type Status = { migrated: boolean; exercises: number; hasOwner: boolean; ownerEmailHint: string | null; target: { host: string } };
+type Status = { migrated: boolean; exercises: number; hasOwner: boolean; ownerEmailHint: string | null; tokenConfigured: boolean; target: { host: string } };
 
 let state: Status;
 let calls: { url: string; method: string; headers: Record<string, string>; body?: unknown }[];
 let ownerAnswer: () => Response;
 
 beforeEach(() => {
-  state = { migrated: false, exercises: 0, hasOwner: false, ownerEmailHint: "owner@example.com", target: { host: HOST } };
+  state = { migrated: false, exercises: 0, hasOwner: false, ownerEmailHint: "owner@example.com", tokenConfigured: false, target: { host: HOST } };
   calls = [];
   ownerAnswer = () => { state.hasOwner = true; return Response.json({ ok: true, email: "owner@example.com" }, { status: 201 }); };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -19,7 +19,7 @@ beforeEach(() => {
     const headers = Object.fromEntries(new Headers(init?.headers).entries());
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ url, method, headers, body });
-    if (headers["x-setup-token"] !== TOKEN) return Response.json({ error: "That setup token is not right." }, { status: 401 });
+    if (headers["x-setup-token"] !== TOKEN) return Response.json({ error: "That isn't right. Use your Supabase database password." }, { status: 401 });
     if (url === "/api/setup/status") return Response.json(state);
     if (url === "/api/setup/migrate") { state.migrated = true; return Response.json({ ok: true, migrated: true }); }
     if (url === "/api/setup/exercises") { state.exercises = 873; return Response.json({ ok: true, imported: 873, exercises: 873 }); }
@@ -30,15 +30,28 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 async function enterToken(token = TOKEN) {
-  fireEvent.change(screen.getByLabelText(/setup token/i), { target: { value: token } });
+  fireEvent.change(screen.getByLabelText("Database password"), { target: { value: token } });
   fireEvent.click(screen.getByRole("button", { name: /continue/i }));
 }
 
 describe("SetupScreen", () => {
-  it("a wrong token shows a plain error and reveals nothing", async () => {
+  it("asks for the database password and mentions the optional SETUP_TOKEN", () => {
+    render(<SetupScreen />);
+    expect(screen.getByLabelText("Database password")).toHaveAttribute("type", "password");
+    expect(screen.getByText("The password you set for your Supabase database. (If you set a SETUP_TOKEN in Vercel, you can enter that instead.)")).toBeInTheDocument();
+  });
+
+  it("a password the browser cannot send in a header gets a plain explanation, not a network error", async () => {
+    render(<SetupScreen />);
+    await enterToken("FakePass\u20ac123");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/letters and numbers/i);
+    expect(calls).toEqual([]);
+  });
+
+  it("a wrong password shows a plain error and reveals nothing", async () => {
     render(<SetupScreen />);
     await enterToken("wrong-token-wrong-token-wrong");
-    expect(await screen.findByRole("alert")).toHaveTextContent(/not right/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/isn't right/i);
     expect(screen.queryByText(HOST)).toBeNull();
     expect(screen.queryByRole("button", { name: /create tables/i })).toBeNull();
   });
@@ -72,7 +85,8 @@ describe("SetupScreen", () => {
     fireEvent.change(screen.getByLabelText(/confirm password/i), { target: { value: "correct horse battery" } });
     fireEvent.click(screen.getByRole("button", { name: /create my login/i }));
     expect(await screen.findByText(/setup complete/i)).toBeInTheDocument();
-    expect(screen.getByText(/Now delete the SETUP_TOKEN variable in Vercel and redeploy/)).toBeInTheDocument();
+    expect(screen.getByText("Setup is finished and this page is now closed.")).toBeInTheDocument();
+    expect(screen.queryByText(/SETUP_TOKEN/)).toBeNull();
     expect(screen.getByRole("link", { name: /open the app/i })).toHaveAttribute("href", "/login");
 
     const owner = calls.find((c) => c.url === "/api/setup/owner")!;
@@ -84,6 +98,25 @@ describe("SetupScreen", () => {
       expect(c.headers["x-setup-token"]).toBe(TOKEN);
     }
     expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it.each([[true], [false]])("reminds to remove SETUP_TOKEN only when one is set (%s)", async (tokenConfigured) => {
+    const reminded = () => screen.queryByText(/remove the SETUP_TOKEN variable/i) !== null;
+    state = { ...state, migrated: true, exercises: 873, tokenConfigured };
+    render(<SetupScreen />);
+    await enterToken();
+    await waitFor(() => expect(screen.getByRole("button", { name: /create my login/i })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: "correct horse battery" } });
+    fireEvent.change(screen.getByLabelText(/confirm password/i), { target: { value: "correct horse battery" } });
+    fireEvent.click(screen.getByRole("button", { name: /create my login/i }));
+    await screen.findByText(/setup complete/i);
+    expect(reminded()).toBe(tokenConfigured);
+
+    cleanup();
+    render(<SetupScreen />); // reopened later: "already complete"
+    await enterToken();
+    await screen.findByText(/setup is already complete/i);
+    expect(reminded()).toBe(tokenConfigured);
   });
 
   it("checks the password length before sending", async () => {
@@ -119,7 +152,7 @@ describe("SetupScreen", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ disabled: true })));
     render(<SetupScreen />);
     await enterToken();
-    expect(await screen.findByRole("alert")).toHaveTextContent(/turned off/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not configured.*DATABASE_URL/i);
   });
 
   it("shows the server's plain error when the database cannot be reached", async () => {

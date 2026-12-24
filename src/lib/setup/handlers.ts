@@ -1,8 +1,9 @@
 /**
  * The one-time /setup flow (phone-only deploy: no terminal for db:migrate, seed:user or
- * import:exercises). Every handler is guarded by SETUP_TOKEN (sent in the x-setup-token header):
- * - SETUP_TOKEN unset or < 24 characters: setup is off (status {disabled:true}, stages 503).
- * - wrong or missing token: waits ~600 ms, then 401, before touching the database.
+ * import:exercises). Every handler is guarded by a proof in the x-setup-token header, the database password or the
+ * optional SETUP_TOKEN (./token.ts):
+ * - no usable proof configured: setup is off (status {disabled:true}, stages 503).
+ * - wrong or missing proof: waits ~600 ms, then 401, before touching the database.
  * Route files under src/app/api/setup only wire these to real dependencies (./deps.ts).
  */
 import type { Db } from "@/db/client";
@@ -12,7 +13,7 @@ import { fetchExercises, importExercises, type FetchLike } from "@/lib/exerciseI
 import { describeDbError, errorLabel, isMissingTable, isUniqueViolation } from "./errors";
 import { ALREADY_COMPLETE, createOwner } from "./owner";
 import { getSetupProgress } from "./status";
-import { SETUP_TOKEN_HEADER, WRONG_TOKEN_DELAY_MS, checkSetupToken, configuredSetupToken } from "./token";
+import { SETUP_TOKEN_HEADER, WRONG_PROOF_DELAY_MS, checkSetupProof, configuredSetupToken, setupProofs } from "./token";
 
 export type SetupEnv = DatabaseEnv & { SETUP_TOKEN?: string; OWNER_EMAIL?: string };
 
@@ -33,16 +34,16 @@ const NO_STORE = { "cache-control": "no-store" };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: NO_STORE });
 
 const DISABLED =
-  "Setup is turned off. To use it, add a SETUP_TOKEN variable (24 or more random characters) in Vercel and redeploy.";
-const WRONG_TOKEN = "That setup token is not right. Check the SETUP_TOKEN value in Vercel and type it exactly.";
+  "Setup is turned off because the database is not configured. In Vercel add DATABASE_URL (the Supabase Transaction pooler address, with your database password of at least 8 characters in it) and redeploy.";
+const WRONG_PROOF = "That isn't right. Use your Supabase database password.";
 
 /** null = allowed; otherwise the response to send. */
 async function guard(req: Request, deps: SetupDeps, kind: "status" | "stage"): Promise<Response | null> {
-  const expected = configuredSetupToken(deps.env);
-  if (!expected) return kind === "status" ? json({ disabled: true }) : json({ error: DISABLED, disabled: true }, 503);
-  if (!checkSetupToken(req.headers.get(SETUP_TOKEN_HEADER), expected)) {
-    await deps.sleep(WRONG_TOKEN_DELAY_MS);
-    return json({ error: WRONG_TOKEN }, 401);
+  const proofs = setupProofs(deps.env);
+  if (!proofs) return kind === "status" ? json({ disabled: true }) : json({ error: DISABLED, disabled: true }, 503);
+  if (!checkSetupProof(req.headers.get(SETUP_TOKEN_HEADER), proofs)) {
+    await deps.sleep(WRONG_PROOF_DELAY_MS);
+    return json({ error: WRONG_PROOF }, 401);
   }
   return null;
 }
@@ -67,7 +68,8 @@ export function createSetupHandlers(deps: SetupDeps) {
         const db = deps.getDb();
         const progress = await getSetupProgress(db, deps.migrationsFolder);
         const hint = deps.env.OWNER_EMAIL?.trim().toLowerCase() || null;
-        return json({ ...progress, ownerEmailHint: hint, target: target(deps) });
+        const tokenConfigured = configuredSetupToken(deps.env) !== null;
+        return json({ ...progress, ownerEmailHint: hint, tokenConfigured, target: target(deps) });
       } catch (e) {
         return dbFailure("status", e);
       }
