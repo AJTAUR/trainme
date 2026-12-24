@@ -52,6 +52,7 @@ from it: open a fresh terminal, where `TRAINME_DB_DRIVER` must not be set. `seed
 | --- | --- |
 | `npm run dev` / `build` / `start` | Next.js dev server, production build, run the build |
 | `npm test` | Unit tests (Vitest) |
+| `npm run build:verify` | Build, then `check:traces`: fails if a server chunk a route needs would not be packaged by Vercel (`next start` cannot show this). Run it before merging changes to `next.config.ts` or dependencies |
 | `npm run e2e` | Playwright smoke test on a mobile viewport against `next dev` + PGlite (not part of `npm test`; needs a Chromium, see `playwright.config.ts`) |
 | `npm run lint` | ESLint |
 | `npm run db:generate` / `db:migrate` | Create / apply database migrations (`db:migrate` needs `DATABASE_URL` or `POSTGRES_URL`, read from `.env.local`) |

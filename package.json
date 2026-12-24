@@ -8,6 +8,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:verify": "next build && npm run check:traces",
+    "check:traces": "tsx scripts/check-traces.ts",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
