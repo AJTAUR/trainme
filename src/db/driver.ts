@@ -16,6 +16,27 @@ export function getDatabaseUrl(env: DatabaseEnv = process.env as DatabaseEnv): s
   return env.DATABASE_URL?.trim() || env.POSTGRES_URL?.trim() || undefined;
 }
 
+/** A shorter database password could be guessed online, so nothing is derived from it. */
+export const DB_PASSWORD_MIN_LENGTH = 8;
+
+/**
+ * User, percent-decoded password and host of the database address, for the session key and the
+ * /setup proof. Null when there is no secret worth trusting: no or invalid address, a missing or
+ * short password, or Supabase's "[YOUR-PASSWORD]" placeholder still in place. Never logged or shown.
+ */
+export function databaseCredentials(env: DatabaseEnv): { username: string; password: string; host: string } | null {
+  const url = getDatabaseUrl(env);
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    const password = decodeURIComponent(u.password);
+    if (!u.hostname || password.trim().length < DB_PASSWORD_MIN_LENGTH || /^\[.*password.*\]$/i.test(password)) return null;
+    return { username: decodeURIComponent(u.username), password, host: u.hostname.toLowerCase() };
+  } catch {
+    return null; // unparsable URL or broken percent-encoding
+  }
+}
+
 /** Host of a postgres URL, or throws without echoing the value (it holds a password). */
 export function urlHost(url: string | undefined): string {
   if (!url) throw new Error("DATABASE_URL is not set (and neither is POSTGRES_URL)");
