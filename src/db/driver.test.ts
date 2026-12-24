@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { chooseDriver, cleanPostgresUrl, describeTarget, getDatabaseUrl, postgresOptions } from "./driver";
+import { chooseDriver, cleanPostgresUrl, databaseCredentials, describeTarget, getDatabaseUrl, postgresOptions } from "./driver";
 
 const NEON = "postgres://owner:pw@ep-cool-name-123456.us-east-2.aws.neon.tech/neondb?sslmode=require";
 const SUPABASE_POOLER = "postgresql://postgres.abcdefghijklmnop:s3cr3t@aws-0-us-east-1.pooler.supabase.com:6543/postgres";
@@ -25,6 +25,31 @@ describe("getDatabaseUrl (DATABASE_URL, else POSTGRES_URL from Vercel's Supabase
 
   it("drops whitespace pasted around the value", () => {
     expect(getDatabaseUrl({ DATABASE_URL: ` ${SUPABASE_POOLER}\n` })).toBe(SUPABASE_POOLER);
+  });
+});
+
+describe("databaseCredentials (only a password strong enough to derive secrets from)", () => {
+  const withPassword = (pw: string) => ({ DATABASE_URL: `postgresql://postgres.abc:${pw}@aws-0-us-east-1.pooler.supabase.com:6543/postgres` });
+
+  it.each([
+    ["16 characters of any kind", "abcdefghijklmnop"],
+    ["12 with lowercase, uppercase and a digit", "Abcdefghijk1"],
+  ])("accepts %s", (_n, pw) => {
+    expect(databaseCredentials(withPassword(pw))).toEqual({ username: "postgres.abc", password: pw, host: "aws-0-us-east-1.pooler.supabase.com" });
+  });
+
+  it.each([
+    ["15 all lowercase", "abcdefghijklmno"],
+    ["11 mixed", "Abcdefghij1"],
+    ["12 without an uppercase letter", "abcdefghijk1"],
+    ["12 without a lowercase letter", "ABCDEFGHIJK1"],
+    ["12 without a digit", "Abcdefghijkl"],
+    ["the placeholder", "[YOUR-DATABASE-PASSWORD]"],
+    ["a real password left inside the brackets", "[FakePassw0rd12345]"],
+    ["padding spaces do not count", "Abcdefghij1%20%20%20%20%20"],
+    ["a raw # (breaks the address)", "FakePass#w0rd12345"],
+  ])("rejects %s", (_n, pw) => {
+    expect(databaseCredentials(withPassword(pw))).toBeNull();
   });
 });
 

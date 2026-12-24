@@ -1,12 +1,12 @@
 // @vitest-environment node
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { count, sql } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
-import { exerciseBank, settings, users } from "@/db/schema";
+import { exerciseBank, loginAttempts, settings, users } from "@/db/schema";
 import type { Db } from "@/db/client";
 import { verifyPassword } from "@/lib/auth";
 import type { SourceExercise } from "@/lib/exerciseImport";
@@ -34,11 +34,12 @@ function makeDeps(db: Db, over: Partial<SetupDeps> = {}) {
   const sleep = vi.fn(async (ms: number) => { void ms; });
   const deps: SetupDeps = {
     getDb: () => db,
-    env: { SETUP_TOKEN: TOKEN, OWNER_EMAIL: "Owner@Example.com", DATABASE_URL: "postgresql://postgres.abc:s3cr3t@aws-0-us-east-1.pooler.supabase.com:6543/postgres" },
+    env: { SETUP_TOKEN: TOKEN, OWNER_EMAIL: "Owner@Example.com", DATABASE_URL: "postgresql://postgres.abc:s3cr3tPassw0rd@aws-0-us-east-1.pooler.supabase.com:6543/postgres" },
     driver: () => "postgres-js",
     migrate: (d) => migrate(d as never, { migrationsFolder: path.resolve(process.cwd(), "drizzle") }),
     fetch: fetchSpy,
     sleep,
+    now: () => new Date(),
     lockSha: () => SHA,
     migrationsFolder: path.resolve(process.cwd(), "drizzle"),
     ...over,
@@ -127,13 +128,13 @@ describe("setup proof: the database password, or the optional SETUP_TOKEN", () =
   });
 
   it("special characters: percent-encoded in the address, typed plainly", async () => {
-    const { handlers } = makeDeps(freshDb(), { env: { DATABASE_URL: dbUrl("p%40ss%3Aw%2Fo%23rd%25") } });
-    expect((await handlers.status(req("GET", "p@ss:w/o#rd%"))).status).toBe(200);
-    expect((await handlers.status(req("GET", "p%40ss%3Aw%2Fo%23rd%25"))).status).toBe(401);
+    const { handlers } = makeDeps(freshDb(), { env: { DATABASE_URL: dbUrl("P4ss%40%3Aw%2Fo%23rd%25") } });
+    expect((await handlers.status(req("GET", "P4ss@:w/o#rd%"))).status).toBe(200);
+    expect((await handlers.status(req("GET", "P4ss%40%3Aw%2Fo%23rd%25"))).status).toBe(401);
   });
 
   it.each([
-    ["shorter than 8", dbUrl("Seven77"), "Seven77"],
+    ["too weak", dbUrl("abcdefghijk1"), "abcdefghijk1"],
     ["missing", "postgresql://postgres.abc@db.example.com:6543/postgres", ""],
     ["still the placeholder", dbUrl("[YOUR-PASSWORD]"), "[YOUR-PASSWORD]"],
     ["in an unparsable address", "garbage FakePassw0rd123", DB_PASSWORD],
@@ -162,6 +163,89 @@ describe("setup proof: the database password, or the optional SETUP_TOKEN", () =
   });
 });
 
+describe("sign-in key is checked before a login is created", () => {
+  const strong = "postgresql://postgres.abc:FakePassw0rd123@aws-0-us-east-1.pooler.supabase.com:6543/postgres";
+  const weak = "postgresql://postgres.abc:weakweak@aws-0-us-east-1.pooler.supabase.com:6543/postgres";
+  const login = { email: "owner@example.com", password: PASSWORD };
+
+  it.each([
+    ["an invalid SESSION_SECRET", { SESSION_SECRET: "too-short", DATABASE_URL: strong }],
+    ["a weak database password", { DATABASE_URL: weak }],
+  ])("%s: status says signInReady false, owner is refused with 503 and nothing is created", async (_n, env) => {
+    const db = freshDb();
+    const { handlers } = makeDeps(db, { env: { SETUP_TOKEN: TOKEN, ...env } });
+    await handlers.migrate(req("POST", TOKEN));
+    expect(await (await handlers.status(req("GET", TOKEN))).json()).toMatchObject({ migrated: true, signInReady: false });
+    const r = await handlers.owner(req("POST", TOKEN, login));
+    expect(r.status).toBe(503);
+    expect(await r.json()).toEqual({ error: "Sign-in is not configured. Remove SESSION_SECRET in Vercel, or use a stronger database password (16+ letters and numbers), then redeploy." });
+    expect(await db.select().from(users)).toEqual([]);
+  });
+
+  it("a valid SESSION_SECRET makes sign-in ready even with a weak database password", async () => {
+    const { handlers } = makeDeps(freshDb(), { env: { SETUP_TOKEN: TOKEN, SESSION_SECRET: "s".repeat(40), DATABASE_URL: weak } });
+    await handlers.migrate(req("POST", TOKEN));
+    expect((await (await handlers.status(req("GET", TOKEN))).json()).signInReady).toBe(true);
+    expect((await handlers.owner(req("POST", TOKEN, login))).status).toBe(201);
+  });
+
+  it("signInReady is not told without a valid proof", async () => {
+    const { handlers } = makeDeps(freshDb());
+    expect(await (await handlers.status(req("GET", "nope"))).json()).not.toHaveProperty("signInReady");
+  });
+});
+
+describe("wrong proofs are limited once a login exists", () => {
+  let clock: Date;
+  let db: Db;
+  let h: ReturnType<typeof makeDeps>;
+  const wrong = () => h.handlers.status(req("GET", "wrong-token-wrong-token-wrong"));
+  beforeEach(async () => {
+    clock = new Date("2026-12-24T10:00:00Z");
+    db = freshDb();
+    h = makeDeps(db, { now: () => clock });
+    await h.handlers.migrate(req("POST", TOKEN));
+  });
+  const addOwner = () => h.handlers.owner(req("POST", TOKEN, { email: "owner@example.com", password: PASSWORD }));
+
+  it("after 5 wrong proofs every request gets 429 (even the right proof) until 15 minutes pass", async () => {
+    expect((await addOwner()).status).toBe(201);
+    for (let i = 0; i < 5; i++) expect((await wrong()).status).toBe(401);
+    const locked = await wrong();
+    expect(locked.status).toBe(429);
+    expect((await locked.json()).error).toMatch(/15 minutes/);
+    expect((await h.handlers.status(req("GET", TOKEN))).status).toBe(429);
+    expect((await h.handlers.migrate(req("POST", TOKEN))).status).toBe(429);
+    clock = new Date(clock.getTime() + 15 * 60_000);
+    expect((await h.handlers.status(req("GET", TOKEN))).status).toBe(200);
+  });
+
+  it("counts under one global key and stores nothing that was typed; right proofs are not counted", async () => {
+    await addOwner();
+    await wrong();
+    await h.handlers.status(req("GET", TOKEN));
+    const rows = await db.select().from(loginAttempts);
+    expect(rows.map((r) => r.key)).toEqual(["setup:global"]);
+  });
+
+  it("before a login exists nothing is counted (only the delay)", async () => {
+    for (let i = 0; i < 7; i++) expect((await wrong()).status).toBe(401);
+    expect(h.sleep).toHaveBeenCalledTimes(7);
+    expect(await db.select().from(loginAttempts)).toEqual([]);
+  });
+
+  it("fails open to the delay when login_attempts is missing or the database is down", async () => {
+    await addOwner();
+    await db.delete(loginAttempts).where(eq(loginAttempts.key, "setup:global"));
+    await db.execute(sql`drop table login_attempts`);
+    for (let i = 0; i < 6; i++) expect((await wrong()).status).toBe(401);
+    expect((await h.handlers.status(req("GET", TOKEN))).status).toBe(200);
+    const down = makeDeps(db, { getDb: () => { throw new Error("down"); } });
+    expect((await down.handlers.status(req("GET", "wrong"))).status).toBe(401);
+    expect(down.sleep).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("setup disabled (SETUP_TOKEN unset or too short, no database address)", () => {
   it.each([[undefined], ["too-short-token"]])("SETUP_TOKEN=%s: status says disabled, stages answer 503", async (value) => {
     const db = freshDb();
@@ -172,7 +256,10 @@ describe("setup disabled (SETUP_TOKEN unset or too short, no database address)",
     for (const stage of [handlers.migrate, handlers.exercises, handlers.owner] as const) {
       const r = await stage(req("POST", TOKEN, { email: "a@b.co", password: PASSWORD }));
       expect(r.status).toBe(503);
-      expect((await r.json()).error).toMatch(/turned off/i);
+      const { error } = await r.json();
+      expect(error).toMatch(/turned off/i);
+      expect(error).toMatch(/without the \[ \] brackets/);
+      expect(error).toMatch(/letters and numbers only/);
     }
     expect(await tableExists(db, "users")).toBe(false);
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -216,14 +303,14 @@ describe("setup with the right token", () => {
     expect(r.status).toBe(200);
     const body = await r.json();
     expect(body).toEqual({
-      migrated: false, exercises: 0, hasOwner: false, tokenConfigured: true,
+      migrated: false, exercises: 0, hasOwner: false, tokenConfigured: true, signInReady: true,
       ownerEmailHint: "owner@example.com", target: { host: "aws-0-us-east-1.pooler.supabase.com" },
     });
     expect(JSON.stringify(body)).not.toMatch(/s3cr3t|postgres\.abc/);
   });
 
   it("shows the POSTGRES_URL host when DATABASE_URL is not set", async () => {
-    const p = makeDeps(db, { env: { SETUP_TOKEN: TOKEN, POSTGRES_URL: "postgres://postgres.abc:s3cr3t@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?supa=base-pooler.x" } });
+    const p = makeDeps(db, { env: { SETUP_TOKEN: TOKEN, POSTGRES_URL: "postgres://postgres.abc:s3cr3tPassw0rd@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?supa=base-pooler.x" } });
     expect((await (await p.handlers.status(req("GET", TOKEN))).json()).target).toEqual({ host: "aws-0-eu-west-1.pooler.supabase.com" });
   });
 

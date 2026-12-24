@@ -68,7 +68,8 @@ users.
 ## Configuration
 
 One environment variable is required: `DATABASE_URL`. If it is not set, `POSTGRES_URL` (the name
-Vercel's Supabase integration uses) is read instead. Optional overrides:
+Vercel's Supabase integration uses) is read instead. Its password must have 16+ characters (or 12+
+with lowercase, uppercase and a digit), unless both overrides below are set. Optional overrides:
 
 - `SESSION_SECRET` (40+ characters) signs the session cookies. Unset: the key is derived from the
   database user, password and host, so changing the database password signs you out once. An

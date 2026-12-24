@@ -46,7 +46,8 @@ they double as real use.
 | 33 | /setup rejects a wrong password | Open `/setup`, type a wrong password, Continue. | "That isn't right. Use your Supabase database password." after a short pause; no database host or buttons are shown. | |
 | 34 | /setup returns "already complete" after the owner exists | After setup, open `/setup` and type the right database password. | "Setup is already complete", no form to create another login. | |
 | 35 | Login works without SESSION_SECRET | With no `SESSION_SECRET` in Vercel, open the production domain and sign in with the email and password from `/setup`. Close and reopen the app. | Home opens and you stay signed in. Library shows exercises with pictures. | |
-| 36 | Changing the database password signs you out once | Only when you change it anyway: reset it in Supabase, put the new one in `DATABASE_URL` in Vercel, redeploy, open the app with signal. | You are asked to log in again, once. Your usual TrainMe email and password still work and all workouts are there. | |
+| 36 | Database update from the phone | Only after an app update that changes the database: open `/setup`, type the database password. | "Update database" is shown; after tapping it the page says the database is up to date. Workouts are still there. | |
+| 37 | Changing the database password signs you out once | Only when you change it anyway: reset it in Supabase, put the new one in `DATABASE_URL` in Vercel, redeploy, open the app with signal. | You are asked to log in again, once. Your usual TrainMe email and password still work and all workouts are there. | |
 
 ## Known limits (not bugs)
 

@@ -1,6 +1,6 @@
 // Edge-safe: jose, WebCrypto and pure URL helpers only (no Node built-ins / bcrypt / DB client). Imported by middleware.
 import { SignJWT, jwtVerify } from "jose";
-import { DB_PASSWORD_MIN_LENGTH, databaseCredentials, type DatabaseEnv } from "@/db/driver";
+import { DB_PASSWORD_RULE, databaseCredentials, type DatabaseEnv } from "@/db/driver";
 
 export const SESSION_COOKIE = "trainme_session";
 export const SESSION_MAX_AGE_SEC = 30 * 24 * 60 * 60;
@@ -48,7 +48,7 @@ export async function resolveSessionKey(env: SessionEnv = processEnv()): Promise
     const db = databaseCredentials(env);
     if (!db) {
       throw new Error(
-        `${SECRET_RULE}. Or leave it unset and set DATABASE_URL (or POSTGRES_URL) to an address with a database password of at least ${DB_PASSWORD_MIN_LENGTH} characters`,
+        `${SECRET_RULE}. Or leave it unset and set DATABASE_URL (or POSTGRES_URL) to an address with a database password of ${DB_PASSWORD_RULE}`,
       );
     }
     const material = `${db.username}:${db.password}@${db.host}`;

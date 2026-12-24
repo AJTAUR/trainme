@@ -1,6 +1,12 @@
 "use client";
 import { useState, type FormEvent } from "react";
 
+function messageFor(status: number): string {
+  if (status === 401) return "Invalid email or password";
+  if (status === 429) return "Too many attempts, try again later";
+  return "TrainMe has a configuration or server problem. Open /setup.";
+}
+
 export default function LoginPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -17,7 +23,7 @@ export default function LoginPage() {
         body: JSON.stringify({ email: f.get("email"), password: f.get("password") }),
       });
       if (res.ok) { window.location.assign("/"); return; }
-      setError(res.status === 429 ? "Too many attempts. Try again later." : "Invalid email or password");
+      setError(messageFor(res.status));
     } catch {
       setError("Something went wrong. Try again.");
     }

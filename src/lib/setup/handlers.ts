@@ -1,21 +1,26 @@
 /**
  * The one-time /setup flow (phone-only deploy: no terminal for db:migrate, seed:user or
- * import:exercises). Every handler is guarded by a proof in the x-setup-token header, the database password or the
- * optional SETUP_TOKEN (./token.ts):
+ * import:exercises). Every handler is guarded by a proof in the x-setup-token header, the database
+ * password or the optional SETUP_TOKEN (./token.ts):
  * - no usable proof configured: setup is off (status {disabled:true}, stages 503).
- * - wrong or missing proof: waits ~600 ms, then 401, before touching the database.
+ * - wrong or missing proof: waits ~600 ms, then 401, with no side effects except the counter below.
+ * - once a login exists: 5 wrong proofs within 15 minutes lock every setup call (429) until they age out.
  * Route files under src/app/api/setup only wire these to real dependencies (./deps.ts).
  */
 import type { Db } from "@/db/client";
-import type { DatabaseEnv, DriverName } from "@/db/driver";
+import type { DriverName } from "@/db/driver";
 import { describeTarget, getDatabaseUrl } from "@/db/driver";
+import { users } from "@/db/schema";
+import { checkLoginAllowed, recordFailedLogin } from "@/lib/auth";
 import { fetchExercises, importExercises, type FetchLike } from "@/lib/exerciseImport";
+import { resolveSessionKey, type SessionEnv } from "@/lib/session";
 import { describeDbError, errorLabel, isMissingTable, isUniqueViolation } from "./errors";
+import { DB_NOT_CONFIGURED, SIGN_IN_NOT_CONFIGURED } from "./messages";
 import { ALREADY_COMPLETE, createOwner } from "./owner";
 import { getSetupProgress } from "./status";
 import { SETUP_TOKEN_HEADER, WRONG_PROOF_DELAY_MS, checkSetupProof, configuredSetupToken, setupProofs } from "./token";
 
-export type SetupEnv = DatabaseEnv & { SETUP_TOKEN?: string; OWNER_EMAIL?: string };
+export type SetupEnv = SessionEnv & { SETUP_TOKEN?: string; OWNER_EMAIL?: string };
 
 export type SetupDeps = {
   getDb: () => Db;
@@ -26,6 +31,7 @@ export type SetupDeps = {
   migrate: (db: Db) => Promise<void>;
   fetch: FetchLike;
   sleep: (ms: number) => Promise<void>;
+  now: () => Date;
   lockSha: () => string;
   migrationsFolder: string;
 };
@@ -33,15 +39,41 @@ export type SetupDeps = {
 const NO_STORE = { "cache-control": "no-store" };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: NO_STORE });
 
-const DISABLED =
-  "Setup is turned off because the database is not configured. In Vercel add DATABASE_URL (the Supabase Transaction pooler address, with your database password of at least 8 characters in it) and redeploy.";
+const DISABLED = `Setup is turned off. ${DB_NOT_CONFIGURED}`;
 const WRONG_PROOF = "That isn't right. Use your Supabase database password.";
+const LOCKED = "Too many wrong passwords. Wait 15 minutes, then try again.";
+
+/** One counter for everyone: setup has a single secret, so guesses from any address add up. */
+const SETUP_ATTEMPTS_KEY = "setup:global";
+
+/**
+ * The database for counting wrong proofs, or null while they are not counted: no login yet, tables
+ * missing, or the database unreachable (then only the delay applies and setup stays usable).
+ */
+async function attemptsDb(deps: SetupDeps): Promise<{ db: Db; allowed: boolean } | null> {
+  try {
+    const db = deps.getDb();
+    const [owner] = await db.select({ id: users.id }).from(users).limit(1);
+    if (!owner) return null;
+    return { db, allowed: await checkLoginAllowed(db, SETUP_ATTEMPTS_KEY, deps.now()) };
+  } catch {
+    return null;
+  }
+}
+
+async function signInReady(env: SetupEnv): Promise<boolean> {
+  return resolveSessionKey(env).then(() => true, () => false);
+}
 
 /** null = allowed; otherwise the response to send. */
 async function guard(req: Request, deps: SetupDeps, kind: "status" | "stage"): Promise<Response | null> {
   const proofs = setupProofs(deps.env);
   if (!proofs) return kind === "status" ? json({ disabled: true }) : json({ error: DISABLED, disabled: true }, 503);
+  const attempts = await attemptsDb(deps);
+  // Checked before the proof: a right guess must not be recognisable while locked.
+  if (attempts && !attempts.allowed) return json({ error: LOCKED }, 429);
   if (!checkSetupProof(req.headers.get(SETUP_TOKEN_HEADER), proofs)) {
+    if (attempts) await recordFailedLogin(attempts.db, SETUP_ATTEMPTS_KEY, deps.now()).catch(() => {});
     await deps.sleep(WRONG_PROOF_DELAY_MS);
     return json({ error: WRONG_PROOF }, 401);
   }
@@ -69,7 +101,9 @@ export function createSetupHandlers(deps: SetupDeps) {
         const progress = await getSetupProgress(db, deps.migrationsFolder);
         const hint = deps.env.OWNER_EMAIL?.trim().toLowerCase() || null;
         const tokenConfigured = configuredSetupToken(deps.env) !== null;
-        return json({ ...progress, ownerEmailHint: hint, tokenConfigured, target: target(deps) });
+        return json({
+          ...progress, ownerEmailHint: hint, tokenConfigured, signInReady: await signInReady(deps.env), target: target(deps),
+        });
       } catch (e) {
         return dbFailure("status", e);
       }
@@ -119,6 +153,8 @@ export function createSetupHandlers(deps: SetupDeps) {
     async owner(req: Request): Promise<Response> {
       const denied = await guard(req, deps, "stage");
       if (denied) return denied;
+      // Otherwise the login would be created but signing in with it would always fail.
+      if (!(await signInReady(deps.env))) return json({ error: SIGN_IN_NOT_CONFIGURED }, 503);
       let body: unknown;
       try { body = await req.json(); } catch { return json({ error: "Enter a valid email address." }, 400); }
       try {

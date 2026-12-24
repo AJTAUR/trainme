@@ -4,14 +4,14 @@ import { SetupScreen } from "./SetupScreen";
 
 const TOKEN = "FakePassw0rd123";
 const HOST = "aws-0-us-east-1.pooler.supabase.com";
-type Status = { migrated: boolean; exercises: number; hasOwner: boolean; ownerEmailHint: string | null; tokenConfigured: boolean; target: { host: string } };
+type Status = { migrated: boolean; exercises: number; hasOwner: boolean; ownerEmailHint: string | null; tokenConfigured: boolean; signInReady: boolean; target: { host: string } };
 
 let state: Status;
 let calls: { url: string; method: string; headers: Record<string, string>; body?: unknown }[];
 let ownerAnswer: () => Response;
 
 beforeEach(() => {
-  state = { migrated: false, exercises: 0, hasOwner: false, ownerEmailHint: "owner@example.com", tokenConfigured: false, target: { host: HOST } };
+  state = { migrated: false, exercises: 0, hasOwner: false, ownerEmailHint: "owner@example.com", tokenConfigured: false, signInReady: true, target: { host: HOST } };
   calls = [];
   ownerAnswer = () => { state.hasOwner = true; return Response.json({ ok: true, email: "owner@example.com" }, { status: 201 }); };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -148,11 +148,40 @@ describe("SetupScreen", () => {
     expect(screen.queryByLabelText(/^password/i)).toBeNull();
   });
 
+  it("an existing login with a pending database update: one button applies it", async () => {
+    state = { ...state, migrated: false, exercises: 873, hasOwner: true };
+    render(<SetupScreen />);
+    await enterToken();
+    fireEvent.click(await screen.findByRole("button", { name: "Update database" }));
+    expect(await screen.findByText(/database is up to date/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update database" })).toBeNull();
+    const call = calls.find((c) => c.url === "/api/setup/migrate")!;
+    expect(call.method).toBe("POST");
+    expect(call.headers["x-setup-token"]).toBe(TOKEN);
+  });
+
+  it("an existing login with the database up to date has no update button", async () => {
+    state = { ...state, migrated: true, exercises: 873, hasOwner: true };
+    render(<SetupScreen />);
+    await enterToken();
+    await screen.findByText(/setup is already complete/i);
+    expect(screen.queryByRole("button", { name: "Update database" })).toBeNull();
+  });
+
+  it.each([[true], [false]])("says when sign-in is not configured (login exists: %s) and offers no login form action", async (hasOwner) => {
+    state = { ...state, migrated: true, exercises: 873, hasOwner, signInReady: false };
+    render(<SetupScreen />);
+    await enterToken();
+    expect(await screen.findByText(/Sign-in is not configured/)).toBeInTheDocument();
+    const create = screen.queryByRole("button", { name: /create my login/i });
+    if (hasOwner) expect(create).toBeNull(); else expect(create).toBeDisabled();
+  });
+
   it("explains when setup is turned off", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ disabled: true })));
     render(<SetupScreen />);
     await enterToken();
-    expect(await screen.findByRole("alert")).toHaveTextContent(/not configured.*DATABASE_URL/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not configured.*DATABASE_URL.*without the \[ \] brackets.*letters and numbers only/i);
   });
 
   it("shows the server's plain error when the database cannot be reached", async () => {

@@ -39,8 +39,10 @@ Vercel publishes whatever is on the repository's `main` branch.
    `trainme`, pick the region closest to you and wait until it is ready.
 2. **The database password** is chosen when the project is created. If you do not know
    it, set a new one under **Project Settings, Database, Reset database password**.
-   Use a **strong** one: 20 or more **letters and numbers only**. TrainMe needs at least
-   8 characters. Save it in your password manager; you type it again in section 4.
+   Use a **strong** one: tap Supabase's **Generate password** button, or make up 20 or more
+   **letters and numbers only**. TrainMe refuses a weak one: it needs 16 or more characters
+   (or at least 12 with a lowercase letter, an uppercase letter and a digit).
+   Save it in your password manager; you type it again in section 4.
 3. At the top of the project page, tap **Connect** and find the **Transaction pooler**
    address (type **URI**, not the Prisma / ORM tab). It looks like
    `postgresql://postgres.abcdefghijklmnop:[YOUR-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:6543/postgres`.
@@ -89,7 +91,7 @@ continues where it stopped.
 **Finish setup right after deploying.** Until a login exists, anyone who knows your database
 password can finish the setup, which is why it must be strong. Once your login exists, setup
 is permanently closed: TrainMe has exactly one login, and the server refuses to create
-another one (error 409), even with the right password.
+another one (error 409), even with the right password. The page can then only update the database.
 
 ## 5. Alternative with zero pasting (Vercel's Supabase integration)
 
@@ -202,10 +204,10 @@ Without this, everything works except the "Time's up" alert on the locked phone.
 ## 10. Updating the app later
 
 Each time new code is merged into `main`, Vercel builds and publishes it automatically within a
-few minutes. If a change adds database tables, run `npm run db:migrate` from a computer (see
-"Alternative: from a computer"); it only applies what is new. The setup page cannot do this once
-your login exists. To get the new version on the phone, close the app fully (swipe it away) and
-reopen it.
+few minutes. If a change needs a database update, open `/setup` on the phone, type your database
+password and tap **Update database**; it only applies what is new and keeps your workouts. (From a
+computer, `npm run db:migrate` does the same, see "Alternative: from a computer".) To get the new
+version on the phone, close the app fully (swipe it away) and reopen it.
 
 ## 11. Backups
 
@@ -225,11 +227,19 @@ own short history, but your own export is the real safety net.
   using the same email (the app has exactly one login; a different email is refused with
   "An owner already exists").
 - **Pages show an error right after deploying:** the tables are probably missing.
-  Run section 4 (`/setup`), or `db:migrate` from a computer.
+  Open `/setup` (section 4; after an update, tap **Update database**).
 - **Library is empty:** `/setup`, "Load exercises" (section 4), or `import:exercises` from a computer.
 - **`/setup` says the database is not configured:** `DATABASE_URL` is missing, still contains
-  the `[YOUR-PASSWORD]` placeholder, or its password is missing or shorter than 8 characters.
-  Fix it in Vercel (section 3), then Redeploy.
+  the `[YOUR-PASSWORD]` placeholder or its `[ ]` brackets, or its password is missing or too weak
+  (16 or more characters, or at least 12 with a lowercase letter, an uppercase letter and a digit).
+  Use letters and numbers only: a raw `#`, `/`, `?` or stray `%` breaks the address. Fix it in
+  Vercel (section 3), then Redeploy. To change the password itself, reset it in Supabase first.
+- **`/setup` says "Sign-in is not configured":** remove `SESSION_SECRET` in Vercel, or use a
+  stronger database password (16+ letters and numbers), then Redeploy.
+- **`/setup` says "Too many wrong passwords":** once a login exists, 5 wrong tries lock the setup
+  page for 15 minutes. Signing in to the app is not affected. Wait, then try again.
+- **The sign-in page says "TrainMe has a configuration or server problem":** your password is not
+  the problem. Open `/setup` and type the database password; it shows what is wrong.
 - **`/setup` says "That isn't right":** type the Supabase **database** password (not your
   Supabase account password), exactly as it is in `DATABASE_URL`; capital letters matter. If the
   address contains URL-encoded characters such as `%40`, type the real character (`@`). Each
@@ -245,7 +255,7 @@ own short history, but your own export is the real safety net.
 - **The logs say "SESSION_SECRET must be a random string of at least 40 characters":** if you
   added `SESSION_SECRET`, it is too short or still the example text: remove it (it is optional)
   or use 40+ random characters. If you did not, `DATABASE_URL` is missing or its password is
-  shorter than 8 characters. Then redeploy.
+  too weak (section 2). Then redeploy.
 - **Alerts never arrive:** `APP_BASE_URL` must be the production domain from
   Settings, Domains (not a deployment URL with a random hash, which answers
   QStash with "401" because of Deployment Protection). Check it matches exactly with

@@ -16,13 +16,21 @@ export function getDatabaseUrl(env: DatabaseEnv = process.env as DatabaseEnv): s
   return env.DATABASE_URL?.trim() || env.POSTGRES_URL?.trim() || undefined;
 }
 
-/** A shorter database password could be guessed online, so nothing is derived from it. */
-export const DB_PASSWORD_MIN_LENGTH = 8;
+/** For messages; isStrongPassword is the rule. */
+export const DB_PASSWORD_RULE = "16 or more characters (or 12 or more with lowercase, uppercase and a digit)";
+
+/**
+ * Strong enough to derive the session key from: whoever holds one session cookie can test guesses
+ * offline, and a right guess is also the database password.
+ */
+function isStrongPassword(pw: string): boolean {
+  return pw.length >= 16 || (pw.length >= 12 && /[a-z]/.test(pw) && /[A-Z]/.test(pw) && /[0-9]/.test(pw));
+}
 
 /**
  * User, percent-decoded password and host of the database address, for the session key and the
  * /setup proof. Null when there is no secret worth trusting: no or invalid address, a missing or
- * short password, or Supabase's "[YOUR-PASSWORD]" placeholder still in place. Never logged or shown.
+ * weak password, or anything still in [brackets] (Supabase's placeholder). Never logged or shown.
  */
 export function databaseCredentials(env: DatabaseEnv): { username: string; password: string; host: string } | null {
   const url = getDatabaseUrl(env);
@@ -30,7 +38,7 @@ export function databaseCredentials(env: DatabaseEnv): { username: string; passw
   try {
     const u = new URL(url);
     const password = decodeURIComponent(u.password);
-    if (!u.hostname || password.trim().length < DB_PASSWORD_MIN_LENGTH || /^\[.*password.*\]$/i.test(password)) return null;
+    if (!u.hostname || !isStrongPassword(password.trim()) || /^\[.*\]$/.test(password.trim())) return null;
     return { username: decodeURIComponent(u.username), password, host: u.hostname.toLowerCase() };
   } catch {
     return null; // unparsable URL or broken percent-encoding

@@ -1,5 +1,6 @@
 "use client";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { DB_NOT_CONFIGURED, SIGN_IN_NOT_CONFIGURED } from "@/lib/setup/messages";
 
 type Status = {
   migrated: boolean;
@@ -8,6 +9,8 @@ type Status = {
   ownerEmailHint: string | null;
   /** An optional SETUP_TOKEN is set in Vercel (told only after a valid proof). */
   tokenConfigured: boolean;
+  /** False when no session key can be made, so signing in would fail. */
+  signInReady: boolean;
   target: { host: string };
 };
 
@@ -48,7 +51,7 @@ export function SetupScreen() {
     const r = await call("/api/setup/status", "GET");
     if (r.data.disabled) {
       setStatus(null);
-      setError("The database is not configured. In Vercel add DATABASE_URL (the Supabase Transaction pooler address, with your database password of at least 8 characters in it), redeploy, then open this page again.");
+      setError(DB_NOT_CONFIGURED);
       return false;
     }
     if (!r.ok) {
@@ -110,6 +113,10 @@ export function SetupScreen() {
     </p>
   ) : null;
 
+  const signInWarning = status && !status.signInReady
+    ? <p className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{SIGN_IN_NOT_CONFIGURED}</p>
+    : null;
+
   if (done) {
     return (
       <Shell>
@@ -150,6 +157,18 @@ export function SetupScreen() {
       <Shell>
         <h1 className="text-2xl font-semibold">Setup is already complete</h1>
         <p className="text-slate-300">A login already exists. Sign in on the normal page.</p>
+        {signInWarning}
+        {status.migrated ? (
+          <p className="text-sm text-emerald-400">Your database is up to date.</p>
+        ) : (
+          <>
+            <p className="text-slate-300">This version of TrainMe needs a database update. Your workouts are kept.</p>
+            <button type="button" onClick={() => void stage("migrate")} disabled={busy !== ""} className={button}>
+              {busy === "migrate" ? "Updating database..." : "Update database"}
+            </button>
+          </>
+        )}
+        {alert}
         <a href="/login" className={`${button} flex items-center justify-center`}>Open the app</a>
         {tokenReminder}
       </Shell>
@@ -157,7 +176,7 @@ export function SetupScreen() {
   }
 
   const canExercises = status.migrated;
-  const canOwner = status.migrated && status.exercises > 0;
+  const canOwner = status.migrated && status.exercises > 0 && status.signInReady;
   return (
     <Shell>
       <h1 className="text-2xl font-semibold">Set up TrainMe</h1>
@@ -183,6 +202,7 @@ export function SetupScreen() {
 
       <section className="flex flex-col gap-2 rounded-xl bg-slate-800/60 p-4">
         <h2 className="font-semibold">Step 4. Create your login</h2>
+        {signInWarning}
         <form onSubmit={onOwner} className="flex flex-col gap-3">
           <label className="flex flex-col gap-1 text-sm text-slate-300">Email
             <input type="email" inputMode="email" autoComplete="username" autoCapitalize="none" required

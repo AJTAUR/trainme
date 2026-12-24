@@ -33,10 +33,10 @@ describe("session key derived from the database credentials (no SESSION_SECRET)"
   });
 
   it("is HMAC-SHA256(user:password@host, 'trainme/session/v1') (pinned: a change would sign everyone out)", async () => {
-    setEnv({ DATABASE_URL: url("p%40ss%3Aword") });
+    setEnv({ DATABASE_URL: url("P4ss%40%3Aw%2Fo%23rd%25") });
     const enc = new TextEncoder();
     const outer = await crypto.subtle.importKey(
-      "raw", enc.encode(`postgres.abcdefghijklmnop:p@ss:word@${HOST}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+      "raw", enc.encode(`postgres.abcdefghijklmnop:P4ss@:w/o#rd%@${HOST}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
     );
     const raw = new Uint8Array(await crypto.subtle.sign("HMAC", outer, enc.encode("trainme/session/v1")));
     const token = await new SignJWT({ userId: "u-9" }).setProtectedHeader({ alg: "HS256" }).setExpirationTime("1h").sign(raw);
@@ -98,16 +98,16 @@ describe("fails closed when there is nothing secret to derive from", () => {
     ["not a URL", "garbage hunter2hunter2"],
     ["no password", `postgresql://postgres.abc@${HOST}:6543/postgres`],
     ["empty password", url("")],
-    ["guessably short password", url("hunter2")],
+    ["guessably weak password", url("hunter2hunter2")],
     ["the placeholder still in place", url("[YOUR-PASSWORD]")],
     ["the other placeholder", url("[YOUR-DATABASE-PASSWORD]")],
-    ["broken percent-encoding", url("hunter2hunter2%zz")],
+    ["broken percent-encoding", url("Hunter2hunter2hunter2%zz")],
   ])("%s", async (_n, value) => {
     setEnv({ DATABASE_URL: value });
     const err = await createSessionToken("u").then(() => null, (e: Error) => e);
     expect(err?.message).toMatch(/SESSION_SECRET/);
     expect(err?.message).toMatch(/DATABASE_URL/);
-    expect(err?.message).not.toMatch(/hunter2/);
+    expect(err?.message).not.toMatch(/hunter2/i);
     await expect(verifySessionToken("x.y.z")).rejects.toThrow(/SESSION_SECRET/);
   });
 });

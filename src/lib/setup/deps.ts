@@ -31,11 +31,18 @@ export async function migrateActiveDb(db: Db): Promise<void> {
 export function realSetupDeps(): SetupDeps {
   return {
     getDb,
-    env: { SETUP_TOKEN: process.env.SETUP_TOKEN, OWNER_EMAIL: process.env.OWNER_EMAIL, DATABASE_URL: process.env.DATABASE_URL, POSTGRES_URL: process.env.POSTGRES_URL },
+    env: {
+      DATABASE_URL: process.env.DATABASE_URL,
+      POSTGRES_URL: process.env.POSTGRES_URL,
+      SESSION_SECRET: process.env.SESSION_SECRET,
+      SETUP_TOKEN: process.env.SETUP_TOKEN,
+      OWNER_EMAIL: process.env.OWNER_EMAIL,
+    },
     driver: activeDriver,
     migrate: migrateActiveDb,
     fetch: (url) => fetch(url, { cache: "no-store" }),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: () => new Date(),
     lockSha: () => readLockSha(),
     migrationsFolder: migrationsFolder(),
   };
