@@ -1,219 +1,161 @@
 # Putting TrainMe online (step by step)
 
-This guide takes you from "code on GitHub" to "app on your iPhone's Home Screen".
-**Everything can be done from the phone** (Safari): you click through Supabase
-(the database) and Vercel (runs the app), then open a one-time setup page in the
-app. No terminal is needed. Nothing here costs money on the free plans.
+> **Do this once** (all on the phone, in Safari)
+>
+> 1. **Supabase:** create or open your project, tap **Connect**, copy the
+>    **Transaction pooler** address, and put your database password in it.
+> 2. **Vercel:** import the `trainme` repository, add **one** environment variable,
+>    `DATABASE_URL` (that address), and tap **Deploy**.
+> 3. **TrainMe:** open `https://<your app>/setup`, type the same database password,
+>    tap through the steps and create your login.
+>
+> That is all. There are no other secrets to make up and nothing to delete afterwards.
 
-(Alert sounds when a timed set ends also need Upstash and a key pair made once on a
-computer; that part is optional and can wait, see 4c and 4d. Computer users can still
-use the terminal scripts instead of the setup page, see "Alternative: from a computer".
-Prefer Neon to Supabase? See "Alternative: Neon instead of Supabase".)
+The sections below explain the same three steps in detail, then how to install the app
+on the iPhone. No terminal is needed, and nothing here costs money on the free plans.
 
-Take your time. If a screen looks different from what is described here, the
-websites change their layouts now and then. Look for the same words.
+If a screen looks different from what is described here, the websites change their
+layouts now and then. Look for the same words.
 
 **Safe to know first:** nothing in this repository contains passwords or secret
-keys. You will type secrets only into the Supabase and Vercel dashboards and the
-setup page. Never paste them into a chat, an issue or a file in the repository.
+keys. Type secrets only into the Supabase and Vercel dashboards and the setup page.
+Never paste them into a chat, an issue or a file in the repository.
 
 ## 1. What you need
 
 | Thing | Why | Cost |
 | --- | --- | --- |
 | GitHub account (you already have it) | Holds the code | Free |
-| Vercel account (vercel.com, sign in with GitHub) | Runs the app on the internet | Free "Hobby" plan |
 | Supabase account (supabase.com) | The database where workouts are saved | Free plan |
+| Vercel account (vercel.com, sign in with GitHub) | Runs the app on the internet | Free "Hobby" plan |
 | Your iPhone (Safari) | To set up, install and use the app | n/a |
 | Optional, later: Upstash account (upstash.com) and a computer for one command | The "Time's up" alert at the exact second, even when the phone is locked | Free plan |
 
-## 2. Decide about the code branch (your decision)
+Vercel publishes whatever is on the repository's `main` branch.
 
-Vercel deploys from the repository's default branch, which is `main`. The
-finished app currently lives on the branch `claude/quirky-franklin-k0zo69`.
-**Merging that branch into `main` is your decision.** When you are happy, open
-the pull request on GitHub and merge it. (Or, to try it first without merging,
-you can tell Vercel to deploy the work branch as a "preview"; the steps below
-then apply to that preview, but a preview URL is not a good permanent home
-screen app, so merge before the final install.)
+## 2. Supabase: get the database address
 
-## 3. Create the database (Supabase)
+1. Go to supabase.com and sign in. Open your project, or tap **New project**, name it
+   `trainme`, pick the region closest to you and wait until it is ready.
+2. **The database password** is chosen when the project is created. If you do not know
+   it, set a new one under **Project Settings, Database, Reset database password**.
+   Use a **strong** one: 20 or more **letters and numbers only**. TrainMe needs at least
+   8 characters. Save it in your password manager; you type it again in section 4.
+3. At the top of the project page, tap **Connect** and find the **Transaction pooler**
+   address (type **URI**, not the Prisma / ORM tab). It looks like
+   `postgresql://postgres.abcdefghijklmnop:[YOUR-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:6543/postgres`.
+   Check that the port is **6543** and the host ends in **pooler.supabase.com**. Do not use
+   "Direct connection" (`db.<id>.supabase.co`): it may not work from Vercel.
+4. Copy it into a private note and replace the `[YOUR-PASSWORD]` placeholder (it may read
+   `[YOUR-DATABASE-PASSWORD]`), **including the brackets**, with your database password.
 
-1. Go to supabase.com and sign in (GitHub works). Click **New project**. Name it
-   `trainme`. For **Database Password** choose a long password made of **letters
-   and numbers only** (special characters work too, but then they must be
-   "URL-encoded" in the next step, which is easy to get wrong). Save it in your
-   password manager. Pick the region closest to you. Click **Create new project**
-   and wait a minute until it is ready.
-2. At the top of the project page, tap **Connect**.
-3. Find the **Transaction pooler** connection string (under "Connection String",
-   type URI; it may be listed as "Transaction pooler" with "Shared Pooler").
-   Use the plain **URI** tab, not the Prisma / ORM variant: nothing should follow
-   `/postgres` at the end (no `?pgbouncer=true`; the app removes such extras anyway).
-   It looks like
-   `postgresql://postgres.abcdefghijklmnop:[YOUR-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:6543/postgres`
-   (the placeholder may read `[YOUR-PASSWORD]` or `[YOUR-DATABASE-PASSWORD]`).
-   Check two things: the port is **6543** and the host ends in **pooler.supabase.com**.
-   (Do not use "Direct connection" (`db.<id>.supabase.co`): serverless functions on
-   Vercel need the pooler, and the direct address may not work from Vercel at all.)
-4. Copy it into a private note and replace the `[YOUR-…PASSWORD]` placeholder,
-   including the brackets, with your database password. If your password has special characters
-   such as `@ : / ? # %`, replace each with its URL-encoded form (`@` is `%40`,
-   `:` is `%3A`, `/` is `%2F`, `?` is `%3F`, `#` is `%23`, `%` is `%25`), or simpler:
-   reset the password to letters and numbers under **Project Settings, Database,
-   Reset database password**.
-5. This full address is your `DATABASE_URL`. Treat it like a password.
+This full address is your `DATABASE_URL`. Treat it like a password.
 
-**About Supabase's "Data API":** Supabase can publish database tables on a public web
-address for apps that talk to the database directly. TrainMe does not use that. When
-the tables are created (step 8), every table gets "Row Level Security" switched on with
-no rules, and Supabase's public roles lose access, so nothing can be read through the
-Data API. If you like, you can also turn the Data API off in Supabase (Project
-Settings, Data API / API, "Enable Data API" off). TrainMe works either way.
+If your password has special characters such as `@ : / ? # %`, each must be written in its
+URL-encoded form inside the address (`@` is `%40`, `:` is `%3A`, `/` is `%2F`, `?` is `%3F`,
+`#` is `%23`, `%` is `%25`). On the setup page you type the password normally. Resetting it
+to letters and numbers is simpler.
 
-## 4. Make the secret values
-
-Write each into a private note as you go.
-
-### 4a. SESSION_SECRET (keeps you logged in)
-
-Any random string of **at least 40 characters**. On the iPhone the easiest way is the
-Passwords app (or your password manager): create a new entry, let it suggest a
-strong password, and combine two suggestions to get 40+ characters. On a computer,
-`openssl rand -base64 48` prints a good one. The app refuses to start with anything
-shorter than 40 characters or with the placeholder text from `.env.example`. If you
-ever change it, you will simply be logged out everywhere and need to sign in again.
-
-### 4b. SETUP_TOKEN (unlocks the one-time setup page)
-
-Another random string, **at least 24 characters** (make it the same way as 4a, a
-different value). It lets you, and only you, run the setup page in step 8. You
-delete it again after setup.
-
-### 4c. Push alert keys (VAPID) (optional, can wait; needs a computer once)
-
-In the project folder run:
-
-```
-npm run push:keys
-```
-
-It prints two lines:
-
-- `NEXT_PUBLIC_VAPID_PUBLIC_KEY=...` the **public** key. It is shared with the
-  phone so the phone can sign up for alerts. It is not secret. (Its name starts
-  with `NEXT_PUBLIC_` because the website needs to read it.)
-- `VAPID_PRIVATE_KEY=...` the **private** key. This one is secret. Only the
-  server may know it.
-
-Run the command only once and keep both. If you generate new keys later, every
-phone must tap "Turn on alerts" again.
-
-Also choose `VAPID_SUBJECT`: the word `mailto:` followed by your email, for
-example `mailto:you@example.com`. It tells Apple's push service who to contact
-if something goes wrong. It is not secret.
-
-### 4d. Upstash QStash (the timer that fires the alert) (optional, with 4c)
-
-1. Go to upstash.com, sign in, open the **QStash** tab (console.upstash.com/qstash).
-2. On that page you will see **QSTASH_TOKEN**, **QSTASH_CURRENT_SIGNING_KEY**
-   and **QSTASH_NEXT_SIGNING_KEY**. Copy all three. All three are secret.
-
-## 5. Create the Vercel project
+## 3. Vercel: one variable, then Deploy
 
 1. Go to vercel.com and sign in with GitHub.
-2. Click **Add New...** then **Project**. Find the `trainme` repository and click **Import**.
-   (If it is not listed, click "Adjust GitHub App Permissions" and allow that repository.)
-3. Check the settings it shows:
-   - **Framework Preset:** Next.js (it detects this on its own).
-   - **Root Directory:** leave as `./` (the repository root).
-   - **Production Branch:** `main` (Settings, then Git, if you need to check later).
-4. Open **Environment Variables** and add the rows of the table in section 6
-   (at least `DATABASE_URL`, `SESSION_SECRET`, `SETUP_TOKEN` and `OWNER_EMAIL`).
-   For `APP_BASE_URL` put a temporary placeholder such as `https://example.com`
-   for now; you will correct it in step 9.
-5. Click **Deploy**. The first build takes a couple of minutes. The app shows but
-   nothing works yet because the database is still empty. That is expected.
+2. Tap **Add New...**, then **Project**. Find the `trainme` repository and tap **Import**.
+   (If it is not listed, tap "Adjust GitHub App Permissions" and allow that repository.)
+   Leave the framework (Next.js) and Root Directory (`./`) as they are.
+3. Open **Environment Variables** and add one row: name `DATABASE_URL`, value the address
+   from section 2.
+4. Tap **Deploy** and wait a couple of minutes.
 
-## 6. All settings (environment variables)
+If you change a variable later, Vercel uses it only after a new deployment: open
+**Deployments**, tap the three dots on the newest one, then **Redeploy**.
 
-| Name | Where to get it | Secret? | Needed |
+## 4. TrainMe: the setup page
+
+1. In Vercel, open **Settings**, then **Domains**. The short address there, for example
+   `https://trainme.vercel.app`, is your **production domain**. In Safari open it with
+   `/setup` at the end.
+2. **Step 1:** type your **Supabase database password** and tap **Continue**. It is kept only
+   on this page while it is open; it is never saved on the phone or put in an address.
+3. **Step 2:** check that the database host shown is your Supabase one (it ends in
+   `pooler.supabase.com`), then tap **Create tables**.
+4. **Step 3:** tap **Load exercises** (about 870 exercises; a few seconds).
+5. **Step 4:** type your email and a **new** password for TrainMe (at least 10 characters,
+   not the database password) twice, then tap **Create my login**.
+6. You see "Setup complete". Tap **Open the app** and sign in.
+
+If something fails or you close the page, open `/setup` again and type the password: it
+continues where it stopped.
+
+**Finish setup right after deploying.** Until a login exists, anyone who knows your database
+password can finish the setup, which is why it must be strong. Once your login exists, setup
+is permanently closed: TrainMe has exactly one login, and the server refuses to create
+another one (error 409), even with the right password.
+
+## 5. Alternative with zero pasting (Vercel's Supabase integration)
+
+Vercel can connect Supabase itself and add the database address for you.
+
+> **Not verified:** the menu names and variable names below come from Vercel's integration
+> and were not checked by the developer. If `/setup` says the database is not configured,
+> add `DATABASE_URL` by hand instead (sections 2 and 3).
+
+1. Import the repository and deploy it as in section 3, but without adding a variable.
+2. In the Vercel project open **Storage**, choose **Supabase**, and connect or create a
+   database for this project. The integration should add a variable named `POSTGRES_URL`,
+   which TrainMe uses when `DATABASE_URL` is not set. It ignores the integration's other
+   variables.
+3. **Redeploy** (section 3), then continue with section 4.
+
+The setup page still asks for the database password. If the integration created the database,
+it also chose the password: look in Vercel under **Settings, Environment Variables** for
+`POSTGRES_PASSWORD`, or take the part of `POSTGRES_URL` between the second `:` and the `@`.
+If Vercel does not show the values, add a `SETUP_TOKEN` (section 6), redeploy and type that
+instead. Do not reset the password in Supabase in this case: `POSTGRES_URL` could then hold
+the old one.
+
+## 6. Good to know: how one variable is enough
+
+- **Staying signed in.** TrainMe signs its login cookie with a key worked out from the
+  database user, password and host. If you change the database password, put the new one in
+  `DATABASE_URL` and redeploy; you are then signed out once, so just log in again.
+- **The setup page** accepts the database password, because only you should know it.
+- **Supabase's "Data API".** Supabase can publish tables on a public web address. TrainMe does
+  not use that: when the tables are created, "Row Level Security" is switched on with no rules
+  and Supabase's public roles lose access, so nothing can be read that way. You may also turn
+  the Data API off in Supabase; TrainMe works either way.
+
+### All settings
+
+Only `DATABASE_URL` is needed. Everything else is optional.
+
+| Name | What it is for | Secret? | Needed |
 | --- | --- | --- | --- |
-| `DATABASE_URL` | Supabase Transaction pooler address with your password (section 3) | Yes | Yes |
-| `SESSION_SECRET` | 40+ random characters (section 4a) | Yes | Yes |
-| `SETUP_TOKEN` | 24+ random characters (section 4b). **Delete after setup.** | Yes | For setup only |
-| `OWNER_EMAIL` | Your login email, `ajinkyadhopaokar@gmail.com` (the setup page fills it in for you) | No | Recommended |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | `npm run push:keys` (4c) | No (public) | For alerts |
-| `VAPID_PRIVATE_KEY` | `npm run push:keys` (4c) | Yes | For alerts |
-| `VAPID_SUBJECT` | `mailto:` plus your email (4c) | No | For alerts |
-| `QSTASH_TOKEN` | Upstash QStash page (4d) | Yes | For alerts |
-| `QSTASH_CURRENT_SIGNING_KEY` | Upstash QStash page (4d) | Yes | For alerts |
-| `QSTASH_NEXT_SIGNING_KEY` | Upstash QStash page (4d) | Yes | For alerts |
-| `APP_BASE_URL` | Your **production domain** from Vercel, Settings, Domains (for example `https://trainme.vercel.app`), no slash at the end (section 9) | No | Yes |
+| `DATABASE_URL` | Supabase Transaction pooler address with your password (section 2) | Yes | **Yes** |
+| `POSTGRES_URL` | Same thing, added by Vercel's Supabase integration (section 5). Used only when `DATABASE_URL` is not set | Yes | Instead of `DATABASE_URL` |
+| `OWNER_EMAIL` | Fills in your email on the setup page | No | Optional |
+| `SESSION_SECRET` | Advanced: your own login-cookie key, 40+ random characters. With it, changing the database password does not sign you out. A value that is too short is refused, not ignored | Yes | Optional |
+| `SETUP_TOKEN` | Advanced: 24+ random characters that also unlock `/setup`, for example if you do not know the database password. Remove it after setup | Yes | Optional |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | `npm run push:keys` (section 9) | No (public) | For alerts |
+| `VAPID_PRIVATE_KEY` | `npm run push:keys` (section 9) | Yes | For alerts |
+| `VAPID_SUBJECT` | `mailto:` plus your email (section 9) | No | For alerts |
+| `QSTASH_TOKEN` | Upstash QStash page (section 9) | Yes | For alerts |
+| `QSTASH_CURRENT_SIGNING_KEY` | Upstash QStash page (section 9) | Yes | For alerts |
+| `QSTASH_NEXT_SIGNING_KEY` | Upstash QStash page (section 9) | Yes | For alerts |
+| `APP_BASE_URL` | Your production domain, no slash at the end (section 9) | No | For alerts |
 
-In Vercel, add each for **Production** (tick Preview too if you use previews).
-Do not add `TRAINME_DB_DRIVER` or `TRAINME_PGLITE_DIR`; those are only for
-local testing and the app refuses to use them on Vercel.
+Do not add `TRAINME_DB_DRIVER` or `TRAINME_PGLITE_DIR` in Vercel; those are only for local
+testing and the app refuses to use them there.
 
-## 7. Redeploy after changing variables
+## 7. Check it in the browser
 
-Vercel only reads environment variables when it builds. After adding or changing
-any of them: **Deployments**, the three dots on the newest one, **Redeploy**, and
-wait for it to finish.
+Open your production domain and sign in with the email and password from section 4. The first
+time, Home asks you to choose your workout days. Open **Library** and confirm you see
+exercises with pictures.
 
-## 8. Run the one-time setup page (on the phone)
-
-1. In Safari open `https://<your production domain>/setup` (for example
-   `https://trainme.vercel.app/setup`; the production domain is in Vercel,
-   Settings, Domains).
-2. **Step 1:** type your `SETUP_TOKEN` and tap **Continue**. (The token is only kept
-   on this page while it is open. It is never saved on the phone or put in an address.)
-3. **Step 2:** the page shows the database host. Check it is your Supabase pooler host
-   (it ends in `pooler.supabase.com`). Only the host is shown, never the password. Tap
-   **Create tables**.
-4. **Step 3:** tap **Load exercises** (about 870 exercises with pictures; it takes a
-   few seconds). It shows how many were loaded.
-5. **Step 4:** your email is filled in (from `OWNER_EMAIL`). Type a new password (at
-   least 10 characters) twice and tap **Create my login**. The password is stored
-   only as a scrambled hash.
-6. You see "Setup complete". **Now delete the `SETUP_TOKEN` variable in Vercel**
-   (Settings, Environment Variables, the three dots next to it, Remove) **and
-   redeploy** (section 7). After that the setup page is switched off.
-
-TrainMe supports exactly **one** login (yours); the database refuses a second one.
-
-Each step unlocks after the previous one worked. If something fails or you close the
-page, open `/setup` again and type the token: it continues where it stopped. Once a
-login exists, the page only says "Setup is already complete" and cannot create
-another login, even with the token.
-
-## 9. Set APP_BASE_URL, then redeploy
-
-1. In Vercel, open your project, then **Settings**, then **Domains**. Copy the
-   address listed there: your **production domain**, for example
-   `https://trainme.vercel.app` (a short name without a random part).
-   **Do not** copy an address from a deployment's page (such as
-   `https://trainme-abc123-yourname.vercel.app`, with a random hash in it): those
-   belong to one single deployment, and by default Vercel puts them behind
-   Deployment Protection (a Vercel login). The alert timer (QStash) cannot log in,
-   gets "401 Unauthorized", and alerts silently never arrive.
-2. Go to **Settings**, then **Environment Variables**, and set `APP_BASE_URL` to
-   that production domain. It must start with `https://` and have **no slash at
-   the end**, and must match exactly. (The alert timer proves its messages are
-   genuine by checking this address, so a typo means alerts silently fail.)
-3. Go to **Deployments**, click the three dots on the newest one, choose
-   **Redeploy**. Wait for it to finish.
-
-## 10. Check it in the browser
-
-Open your production domain (the address from Settings, Domains). You should see the login screen. Sign in with your email and
-the password from step 8. The first time, Home asks you to choose your workout
-days. Open **Library** and confirm you see exercises with pictures.
-
-## 11. Put it on your iPhone
+## 8. Put it on your iPhone
 
 1. Open **Safari** (it must be Safari) and go to your **production domain** (the
-   same address as `APP_BASE_URL`, from Settings, Domains; not a deployment URL
+   short address from Settings, Domains; not a deployment URL
    with a random hash, which would change with every deploy).
 2. Sign in.
 3. Tap the **Share** button (square with an arrow), scroll down, tap
@@ -226,61 +168,84 @@ days. Open **Library** and confirm you see exercises with pictures.
    from Safari). After that it opens and runs a workout with no signal. Logging
    out (Settings, Log out) deletes that copy; the next sign-in with signal
    saves it again.
-5. Go to **Settings** and tap **Turn on alerts** in the "Timed-set alerts" card.
+5. If you set up alerts (section 9), go to **Settings** and tap **Turn on alerts** in the "Timed-set alerts" card.
    Allow notifications when iPhone asks. (This only works from the Home Screen
    icon, not from a normal Safari tab.) Tap the test button if one is shown.
 6. Now go through `docs/device-checklist.md` on the phone and fill in the
    Result column. That list is how we find anything iPhone-specific that cannot
    be tested on a computer.
 
-## 12. Updating the app later
+## 9. Optional: alerts when a timed set ends (needs a computer once)
 
-Each time new code is merged into `main`, Vercel builds and publishes it
-automatically within a few minutes. If a change adds database tables, the app needs
-its migrations applied: add `SETUP_TOKEN` again in Vercel, redeploy, open `/setup`,
-type the token and tap **Create tables** (it is safe to run again; it only applies
-what is new), then delete `SETUP_TOKEN` and redeploy. (From a computer, `npm run
-db:migrate` does the same, see "Alternative: from a computer".) To get the new
-version on the phone, close the app fully (swipe it away) and reopen it.
+Without this, everything works except the "Time's up" alert on the locked phone.
 
-## 13. Backups
+1. On a computer, in the project folder (run `npm install` once first), run:
+
+   ```
+   npm run push:keys
+   ```
+
+   It prints `NEXT_PUBLIC_VAPID_PUBLIC_KEY=...` (public, shared with the phone) and
+   `VAPID_PRIVATE_KEY=...` (secret). Run it only once and keep both: with new keys, every
+   phone must tap "Turn on alerts" again.
+2. Choose `VAPID_SUBJECT`: the word `mailto:` followed by your email, for example
+   `mailto:you@example.com`. It tells Apple's push service who to contact.
+3. Go to upstash.com, sign in and open the **QStash** tab. Copy **QSTASH_TOKEN**,
+   **QSTASH_CURRENT_SIGNING_KEY** and **QSTASH_NEXT_SIGNING_KEY**. All three are secret.
+4. `APP_BASE_URL` is your **production domain** from Vercel, Settings, Domains, starting with
+   `https://` and with **no slash at the end**. **Do not** use an address from a deployment's
+   page (such as `https://trainme-abc123-yourname.vercel.app`): Vercel puts those behind a
+   login by default, the alert timer gets "401 Unauthorized", and alerts silently never arrive.
+5. Add all seven variables in Vercel (Settings, Environment Variables), then **Redeploy**.
+6. On the phone, open TrainMe from the Home Screen icon and tap **Settings, Turn on alerts**.
+
+## 10. Updating the app later
+
+Each time new code is merged into `main`, Vercel builds and publishes it automatically within a
+few minutes. If a change adds database tables, run `npm run db:migrate` from a computer (see
+"Alternative: from a computer"); it only applies what is new. The setup page cannot do this once
+your login exists. To get the new version on the phone, close the app fully (swipe it away) and
+reopen it.
+
+## 11. Backups
 
 Once a month open **Settings**, then **Your data**, then **Export my data**. It
 downloads a file with your workouts and history (it does not contain your
 password). Keep a copy somewhere safe, such as iCloud Drive. Supabase (or Neon) also keeps its
 own short history, but your own export is the real safety net.
 
-## 14. If something is wrong
+## 12. If something is wrong
 
 - **"Too many attempts" at login:** after 5 wrong passwords in a row the login
   locks for 15 minutes. Wait, then try again.
-- **I was logged out and I did not do anything:** changing `SESSION_SECRET`
-  logs everyone out. Sign in again.
+- **I was logged out and I did not do anything:** changing the database password (or
+  `SESSION_SECRET`, if you set one) signs you out once. Sign in again.
 - **I forgot my password:** `/setup` cannot change it (it only creates the first login).
   From a computer run `seed:user` (see "Alternative: from a computer") with a new one,
   using the same email (the app has exactly one login; a different email is refused with
   "An owner already exists").
 - **Pages show an error right after deploying:** the tables are probably missing.
-  Run step 8 (`/setup`, "Create tables"), or `db:migrate` from a computer.
-- **Library is empty:** `/setup`, "Load exercises" (step 8), or `import:exercises` from a computer.
-- **`/setup` says "Setup is turned off":** `SETUP_TOKEN` is missing or shorter than 24
-  characters. Add it in Vercel (section 6), then Redeploy (Vercel only reads new
-  variables on a new deployment).
-- **`/setup` says the token is not right:** type the exact `SETUP_TOKEN` value (it is case
-  sensitive). Each wrong try waits a moment on purpose.
+  Run section 4 (`/setup`), or `db:migrate` from a computer.
+- **Library is empty:** `/setup`, "Load exercises" (section 4), or `import:exercises` from a computer.
+- **`/setup` says the database is not configured:** `DATABASE_URL` is missing, still contains
+  the `[YOUR-PASSWORD]` placeholder, or its password is missing or shorter than 8 characters.
+  Fix it in Vercel (section 3), then Redeploy.
+- **`/setup` says "That isn't right":** type the Supabase **database** password (not your
+  Supabase account password), exactly as it is in `DATABASE_URL`; capital letters matter. If the
+  address contains URL-encoded characters such as `%40`, type the real character (`@`). Each
+  wrong try waits a moment on purpose.
 - **`/setup` says it "Could not reach the database":** `DATABASE_URL` must be the
-  Supabase **Transaction pooler** address (port `6543`, host ending in
-  `pooler.supabase.com`), with your database password in place of the `[YOUR-…PASSWORD]` placeholder.
-  If the message mentions the password, reset it (Supabase, Project Settings,
-  Database), put the new one in the address, save it in Vercel and redeploy.
-- **`/setup` says "Setup is already complete":** a login exists already. That is the
-  normal end state. Delete `SETUP_TOKEN` in Vercel and redeploy.
+  Supabase **Transaction pooler** address (port `6543`, host ending in `pooler.supabase.com`).
+  If the message mentions the password, reset it (Supabase, Project Settings, Database), put the
+  new one in the address, save it in Vercel and redeploy.
+- **`/setup` says "Setup is already complete":** a login exists already. That is the normal end state.
 - **A script says "TRAINME_DB_DRIVER=pglite is set in this terminal":** you are in
   a terminal used for local development. Open a fresh terminal window and run the
   command again there.
-- **"SESSION_SECRET must be a random string of at least 40 characters":** the
-  value in Vercel is missing, too short, or still the example text. Type a new
-  random value of 40+ characters (section 4a), then redeploy.
+- **The logs say "SESSION_SECRET must be a random string of at least 40 characters":** if you
+  added `SESSION_SECRET`, it is too short or still the example text: remove it (it is optional)
+  or use 40+ random characters. If you did not, `DATABASE_URL` is missing or its password is
+  shorter than 8 characters. Then redeploy.
 - **Alerts never arrive:** `APP_BASE_URL` must be the production domain from
   Settings, Domains (not a deployment URL with a random hash, which answers
   QStash with "401" because of Deployment Protection). Check it matches exactly with
@@ -294,7 +259,7 @@ own short history, but your own export is the real safety net.
 ## Alternative: Neon instead of Supabase
 
 TrainMe also works with a Neon database (any address ending in `.neon.tech` uses
-Neon's own driver automatically). Instead of section 3:
+Neon's own driver automatically). Instead of section 2:
 
 1. Go to neon.tech and sign in. Click **Create project**. Name it `trainme`.
    Pick the region closest to you.
@@ -304,8 +269,8 @@ Neon's own driver automatically). Instead of section 3:
 4. Keep it somewhere private for now (a password manager is ideal). This is
    your `DATABASE_URL`. Treat it like a password.
 
-Then continue with section 4. The setup page (step 8) works the same with Neon; it
-shows your Neon host in step 2.
+Then continue with section 3. The setup page works the same with Neon: type the password from
+your Neon address (the part between the second `:` and the `@`). It shows your Neon host in step 2.
 
 ## Alternative: from a computer
 
@@ -315,7 +280,7 @@ library with terminal commands. These are also how you change the password later
 run `npm install` once in the project folder.
 
 These run once, from the project folder, on your own computer. They connect to
-your database using the `DATABASE_URL` from section 3.
+your database using the `DATABASE_URL` from section 2.
 
 **Open a fresh terminal window first.** If this terminal was ever used for local
 development (README, "Local development"), it may still have
@@ -364,4 +329,4 @@ npm run import:exercises
 ```
 
 When you are done you may delete `.env.local`, or keep it for later migrations
-(section 12). Either way it stays on your computer only.
+(section 10). Either way it stays on your computer only.

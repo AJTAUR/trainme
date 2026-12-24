@@ -59,7 +59,7 @@ describe("session tokens", () => {
   });
 
   it("rejects the .env.example placeholder and anything still saying replace, or shorter than 40", async () => {
-    const example = fs.readFileSync(path.resolve(__dirname, "../../.env.example"), "utf8").match(/^SESSION_SECRET=(.*)$/m)![1];
+    const example = fs.readFileSync(path.resolve(__dirname, "../../.env.example"), "utf8").match(/^# SESSION_SECRET=(.*)$/m)![1];
     for (const bad of [example, "replace-with-a-long-random-string", "x".repeat(30) + "REPLACE-ME", "a".repeat(39)]) {
       process.env.SESSION_SECRET = bad;
       await expect(createSessionToken("u"), bad).rejects.toThrow(/SESSION_SECRET/);

@@ -16,7 +16,7 @@ Trainwell** (no Trainwell content or branding is used).
 ## Tech stack
 
 Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Drizzle ORM,
-Postgres (Supabase via postgres-js, or Neon via its HTTP driver; chosen from `DATABASE_URL`),
+Postgres (Supabase via postgres-js, or Neon via its HTTP driver; chosen from the database address),
 Upstash QStash + web-push, Vitest, Playwright.
 
 ## Local development (no database account needed)
@@ -54,21 +54,33 @@ from it: open a fresh terminal, where `TRAINME_DB_DRIVER` must not be set. `seed
 | `npm test` | Unit tests (Vitest) |
 | `npm run e2e` | Playwright smoke test on a mobile viewport against `next dev` + PGlite (not part of `npm test`; needs a Chromium, see `playwright.config.ts`) |
 | `npm run lint` | ESLint |
-| `npm run db:generate` / `db:migrate` | Create / apply database migrations (`db:migrate` needs `DATABASE_URL`, read from `.env.local`) |
+| `npm run db:generate` / `db:migrate` | Create / apply database migrations (`db:migrate` needs `DATABASE_URL` or `POSTGRES_URL`, read from `.env.local`) |
 | `npm run seed:user` | Set the owner password at an interactive prompt (production database) |
 | `npm run seed:dev-user` | Local PGlite login from `DEV_SEED_PASSWORD` (dev only) |
 | `npm run import:exercises` | Load the exercise library at the pinned commit (`-- --local` for the PGlite dev database) |
 | `npm run push:keys` | Print a new VAPID key pair for push alerts |
 
-Phone-only deploys need none of the database scripts: the one-time `/setup` page (enabled by a
-`SETUP_TOKEN` env var of 24+ characters) creates the tables, loads the exercises and creates the
-owner login, see `docs/deploy.md` section 8. `db:migrate`, `seed:user` and `import:exercises`
-remain available for computer users. Local development is unaffected (`/setup` is off unless
-`SETUP_TOKEN` is set).
+Phone-only deploys need none of the database scripts: the one-time `/setup` page, unlocked with
+the database password, creates the tables, loads the exercises and creates the owner login (see
+`docs/deploy.md`). `db:migrate`, `seed:user` and `import:exercises` remain available for computer
+users.
+
+## Configuration
+
+One environment variable is required: `DATABASE_URL`. If it is not set, `POSTGRES_URL` (the name
+Vercel's Supabase integration uses) is read instead. Optional overrides:
+
+- `SESSION_SECRET` (40+ characters) signs the session cookies. Unset: the key is derived from the
+  database user, password and host, so changing the database password signs you out once. An
+  invalid value is an error, never ignored. The local PGlite mode has no database address, so it
+  needs this one.
+- `SETUP_TOKEN` (24+ characters) also unlocks `/setup`, next to the database password.
+
+See `.env.example` for the rest (push alerts, `OWNER_EMAIL`).
 
 ## Deploying and phone testing
 
-- [docs/deploy.md](docs/deploy.md): step-by-step Vercel and Supabase setup from a phone (Neon and Upstash also covered)
+- [docs/deploy.md](docs/deploy.md): one-variable Vercel and Supabase setup from a phone (Neon and Upstash also covered)
 - [docs/device-checklist.md](docs/device-checklist.md): what to verify on a real iPhone
 - Design: `docs/superpowers/specs/2026-12-09-trainme-design.md`
 
