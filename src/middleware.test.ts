@@ -15,10 +15,15 @@ describe("middleware public allowlist (setup is guarded by its token, not the se
 
   it.each([
     "/setup/x", "/api/setup", "/api/setup/", "/api/setup/other", "/api/setup/migrate/..", "/api/setup/migrate/x",
-    "/api/setup%2Fmigrate", "/api/setup/status%2F..", "/setupx", "/api/setup/ownerx",
+    "/api/setup%2Fmigrate", "/api/setup/status%2F..", "/setupx", "/api/setup/ownerx", "/api/account/password",
   ])("%s is NOT public", async (path) => {
     const res = await run(path);
     expect(passes(res)).toBe(false);
     expect([401, 307]).toContain(res.status);
+  });
+
+  it("changing the password without a session is 401", async () => {
+    const res = await middleware(new NextRequest("https://app.example/api/account/password", { method: "POST" }));
+    expect(res.status).toBe(401);
   });
 });
