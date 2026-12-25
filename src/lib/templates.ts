@@ -1,6 +1,6 @@
 import { asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { exerciseBank, workoutTemplateItems, workoutTemplates, type TrackingType } from "@/db/schema";
+import { exerciseBank, workoutTemplateItems, workoutTemplates, type SetTarget, type TrackingType } from "@/db/schema";
 import { convertWeight, type Unit } from "./units";
 
 export type TemplateItem = {
@@ -11,6 +11,11 @@ export type TemplateItem = {
   weight?: number;
   unit: Unit;
   durationSec?: number;
+  section?: string;
+  sectionPosition?: number;
+  sectionRepeats?: number;
+  note?: string;
+  setsDetail?: SetTarget[];
 };
 export type TemplateInput = { name: string; items: TemplateItem[] };
 export type Template = { id: string; name: string; items: TemplateItem[] };
