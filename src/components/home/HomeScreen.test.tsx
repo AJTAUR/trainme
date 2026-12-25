@@ -76,13 +76,79 @@ describe("HomeScreen", () => {
     expect(JSON.parse(post.init!.body as string)).toEqual({ weekdays: [1, 4] });
   });
 
-  it("tapping a future week day posts an override toggle", async () => {
+  it("tapping a future day selects it; Plan this day posts an override", async () => {
     mock({});
     render(<HomeScreen />);
     await screen.findByRole("link", { name: /start workout/i });
     fireEvent.click(screen.getByRole("button", { name: /Fri 2026-12-11/ }));
+    expect(calls.some((c) => c.init?.method === "POST")).toBe(false); // selecting alone changes nothing
+    expect(screen.getByRole("button", { name: /Fri 2026-12-11/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("heading", { name: "Friday, December 11" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /start workout/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /plan this day/i }));
     await waitFor(() => expect(calls.some((c) => c.init?.method === "POST")).toBe(true));
     expect(JSON.parse(calls.find((c) => c.init?.method === "POST")!.init!.body as string)).toEqual({ override: { date: "2026-12-11", scheduled: true } });
+  });
+
+  it("a planned future day shows the planned workout and Unplan posts scheduled:false", async () => {
+    mock({ versions: [{ effectiveFrom: "2026-12-01", weekdays: [4, 6] }] });
+    render(<HomeScreen />);
+    await screen.findByRole("link", { name: /start workout/i });
+    fireEvent.click(screen.getByRole("button", { name: /Sat 2026-12-12/ }));
+    expect(screen.getByText(/^Planned ·/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /unplan this day/i }));
+    await waitFor(() => expect(calls.some((c) => c.init?.method === "POST")).toBe(true));
+    expect(JSON.parse(calls.find((c) => c.init?.method === "POST")!.init!.body as string)).toEqual({ override: { date: "2026-12-12", scheduled: false } });
+  });
+
+  it("a past day shows what happened (missed / done) and has no plan button", async () => {
+    mock({
+      versions: [{ effectiveFrom: "2026-12-01", weekdays: [1, 2, 4] }],
+      sessions: [{ id: "s", status: "completed", startedAt: "2026-12-07T08:00:00.000Z", endedAt: null, pausedMs: 0, timezone: "UTC", durationMs: 1800000, setCount: 7, exerciseNames: ["Squat"] }],
+    });
+    render(<HomeScreen />);
+    await screen.findByRole("link", { name: /start workout/i });
+    fireEvent.click(screen.getByRole("button", { name: /Tue 2026-12-08/ }));
+    expect(screen.getByText("Missed")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /plan this day/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Mon 2026-12-07/ }));
+    expect(screen.getByText("Workout done")).toBeTruthy();
+    expect(screen.getByText("30:00 · 7 sets")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Thu 2026-12-10/ }));
+    expect(screen.getByRole("heading", { name: "Today" })).toBeTruthy();
+  });
+
+  it("chevrons move by a week; the Today chip appears and jumps back", async () => {
+    mock({});
+    render(<HomeScreen />);
+    await screen.findByRole("link", { name: /start workout/i });
+    expect(screen.getByText("Dec 6 – 12")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Today" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Next week" }));
+    expect(screen.getByText("Dec 13 – 19")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Sun 2026-12-13/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next week" }));
+    fireEvent.click(screen.getByRole("button", { name: "Previous week" }));
+    fireEvent.click(screen.getByRole("button", { name: /Fri 2026-12-18/ }));
+    expect(screen.getByRole("heading", { name: "Friday, December 18" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
+    expect(screen.getByText("Dec 6 – 12")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Today" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Thu 2026-12-10/ }).getAttribute("aria-current")).toBe("date");
+    expect(screen.queryByRole("button", { name: "Today" })).toBeNull();
+  });
+
+  it("older weeks load done days from the month calendar when sessions are paged out", async () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, status: "completed", startedAt: `2026-12-${String(9 - (i % 3)).padStart(2, "0")}T08:00:00.000Z`, endedAt: null, pausedMs: 0, timezone: "UTC", durationMs: 1000, setCount: 1, exerciseNames: [] }));
+    mock({ versions: [{ effectiveFrom: "2026-01-01", weekdays: [1, 4] }], sessions: many });
+    const base = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/sessions/calendar")) { calls.push({ url }); return { ok: true, status: 200, json: async () => ({ completed: ["2026-11-23"], abandoned: [] }) } as Response; }
+      return base(url, init);
+    }));
+    render(<HomeScreen />);
+    await screen.findByRole("link", { name: /start workout/i });
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/sessions/calendar?month=2026-11")).toBe(true));
   });
 
   it("Move today's workout sends ONE move request, disables already-scheduled days", async () => {
