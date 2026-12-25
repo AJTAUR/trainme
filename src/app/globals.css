@@ -1,8 +1,133 @@
 @import "tailwindcss";
 
-/* The app is always dark; make native controls (selects, date inputs, scrollbars) match. */
+/* TrainMe v2 design tokens. Light theme only. */
 :root {
-  color-scheme: dark;
+  color-scheme: light;
+
+  --bg: #f3f5f7;
+  --surface: #ffffff;
+  --ink: #101828;
+  --muted: #667085;
+  --line: #e4e7ec;
+  --primary: #0e4f55;
+  --primary-ink: #ffffff;
+  --accent: #12a594;
+  --flame: #f97316;
+  --success: #16a34a;
+  --goal: #e6f4fa;
+  --goal-ink: #0b4a6f;
+  --chip: #eef2f6;
+  --rest: #fff6e0;
+  --danger: #b42318;
+  --danger-bg: #fee4e2;
+  --warn: #93370d;
+
+  --radius-1: 14px;
+  --radius-2: 20px;
+  --radius-3: 28px;
+  --shadow-soft: 0 1px 2px rgb(16 24 40 / 0.04), 0 4px 12px rgb(16 24 40 / 0.05);
+  --shadow-float: 0 2px 6px rgb(16 24 40 / 0.06), 0 10px 28px rgb(16 24 40 / 0.14);
+
+  /* Safe areas. Tests simulate an iPhone by overriding --safe-top / --safe-bottom on :root. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  /* Floating tab bar: 64px pill, 10px above the bottom safe area. Scroll content clears it. */
+  --tabbar-height: 64px;
+  --tabbar-gap: 10px;
+  --tabbar-space: calc(var(--safe-bottom) + var(--tabbar-gap) + var(--tabbar-height) + 24px);
+}
+
+@theme inline {
+  --color-canvas: var(--bg);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink);
+  --color-accent: var(--accent);
+  --color-flame: var(--flame);
+  --color-success: var(--success);
+  --color-goal: var(--goal);
+  --color-goal-ink: var(--goal-ink);
+  --color-chip: var(--chip);
+  --color-rest: var(--rest);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-warn: var(--warn);
+
+  --radius-field: var(--radius-1);
+  --radius-card: var(--radius-2);
+  --radius-sheet: var(--radius-3);
+  --shadow-soft: var(--shadow-soft);
+  --shadow-float: var(--shadow-float);
+}
+
+/* The document never scrolls: only .page-body does (see components/shell). */
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, Roboto, sans-serif;
+  font-size: 17px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.app {
+  position: fixed;
+  inset: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.page-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+/* Tab screens: bottom padding keeps the last item clear of the floating tab bar. */
+.page-body.has-tabbar {
+  padding-bottom: var(--tabbar-space);
+}
+
+/* Keeps scrolled content out of the status bar / Dynamic Island zone. */
+.status-scrim {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--safe-top);
+  background: var(--bg);
+  z-index: 30;
+  pointer-events: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
 }
 
 /* Two stacked images alternating: 1.2s per frame, 2.4s cycle. */
