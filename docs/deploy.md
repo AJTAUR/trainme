@@ -204,10 +204,16 @@ Without this, everything works except the "Time's up" alert on the locked phone.
 ## 10. Updating the app later
 
 Each time new code is merged into `main`, Vercel builds and publishes it automatically within a
-few minutes. If a change needs a database update, open `/setup` on the phone, type your database
-password and tap **Update database**; it only applies what is new and keeps your workouts. (From a
-computer, `npm run db:migrate` does the same, see "Alternative: from a computer".) To get the new
-version on the phone, close the app fully (swipe it away) and reopen it.
+few minutes. To get the new version on the phone, close the app fully (swipe it away) and reopen it.
+
+If the new version also changes the database, TrainMe shows "TrainMe needs a quick update" at the
+bottom of the screen: tap **Update now**. No password is needed, because you are signed in. The same
+button is under **Settings, App updates**, which otherwise says "Database up to date". The update only
+applies what is new and keeps your workouts and history. Until you tap it, workout lists and the
+schedule do not load, but a workout you already started can be finished and is saved as usual.
+
+Two other ways do exactly the same: `/setup` with the database password, then **Update database**;
+or, from a computer, `npm run db:migrate` (see "Alternative: from a computer").
 
 ## 11. Backups
 
@@ -224,7 +230,7 @@ own short history, but your own export is the real safety net.
   `SESSION_SECRET`, if you set one) signs you out once. Sign in again.
 - **I forgot my password:** see "Forgot your password?" below (it works from your phone).
 - **Pages show an error right after deploying:** the tables are probably missing.
-  Open `/setup` (section 4; after an update, tap **Update database**).
+  Open `/setup` (section 4). After an update of the app, tap **Update now** instead (section 10).
 - **Library is empty:** `/setup`, "Load exercises" (section 4), or `import:exercises` from a computer.
 - **`/setup` says the database is not configured:** `DATABASE_URL` is missing, still contains
   the `[YOUR-PASSWORD]` placeholder or its `[ ]` brackets, or its password is missing or too weak

@@ -73,4 +73,16 @@ describe("checkTraces", () => {
     rmSync(path.join(dir, "server/app"), { recursive: true });
     expect(checkTraces(dir).problems).toEqual([expect.stringContaining("run next build first")]);
   });
+  it("reports files a route reads at runtime that are missing from its trace", () => {
+    trace(RUNTIME, A, LAZY);
+    const needs = { "server/app/api/login/route.js": ["drizzle/meta/_journal.json"], "server/app/api/gone/route.js": ["x"] };
+    expect(checkTraces(dir, needs).problems).toEqual([
+      "server/app/api/login/route.js: drizzle/meta/_journal.json is not in its trace (Vercel would not package it)",
+      "server/app/api/gone/route.js: has no .nft.json trace",
+    ]);
+    write("server/app/api/login/route.js.nft.json", JSON.stringify({
+      files: [RUNTIME, A, LAZY, "../drizzle/meta/_journal.json"].map((c) => path.posix.relative("server/app/api/login", c)),
+    }));
+    expect(checkTraces(dir, { "server/app/api/login/route.js": ["drizzle/meta/_journal.json"] }).problems).toEqual([]);
+  });
 });

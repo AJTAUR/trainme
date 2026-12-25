@@ -16,8 +16,18 @@ export function chunkReferences(source: string): string[] {
 
 export type TraceReport = { entries: number; references: number; problems: string[] };
 
-/** nextDir is the .next folder; all reported paths are relative to it. */
-export function checkTraces(nextDir: string): TraceReport {
+/** The migration files each route that runs or lists migrations must be packaged with. */
+export function migrationFiles(root: string): Record<string, string[]> {
+  const files = readdirSync(path.join(root, "drizzle")).filter((f) => f.endsWith(".sql")).map((f) => `drizzle/${f}`);
+  const routes = ["api/account/migrate", "api/setup/migrate", "api/setup/status"];
+  return Object.fromEntries(routes.map((r) => [`server/app/${r}/route.js`, ["drizzle/meta/_journal.json", ...files]]));
+}
+
+/**
+ * nextDir is the .next folder; all reported paths are relative to it. `runtimeFiles`: project files
+ * (relative to the project root) that a route reads at runtime and its trace must therefore list.
+ */
+export function checkTraces(nextDir: string, runtimeFiles: Record<string, string[]> = {}): TraceReport {
   const report: TraceReport = { entries: 0, references: 0, problems: [] };
   const { problems } = report;
   const at = (file: string) => path.join(nextDir, file);
@@ -58,6 +68,18 @@ export function checkTraces(nextDir: string): TraceReport {
     }
   }
 
+  for (const [entry, needed] of Object.entries(runtimeFiles)) {
+    if (!existsSync(at(`${entry}.nft.json`))) {
+      problems.push(`${entry}: has no .nft.json trace`);
+      continue;
+    }
+    const { files } = JSON.parse(readFileSync(at(`${entry}.nft.json`), "utf8")) as { files: string[] };
+    const traced = new Set(files.map((f) => path.posix.join(path.posix.dirname(entry), f)));
+    for (const file of needed) {
+      if (!traced.has(`../${file}`)) problems.push(`${entry}: ${file} is not in its trace (Vercel would not package it)`);
+    }
+  }
+
   // Edge middleware has no trace; its files are listed in the manifest.
   const manifest = at("server/middleware-manifest.json");
   if (existsSync(manifest)) {
@@ -70,7 +92,8 @@ export function checkTraces(nextDir: string): TraceReport {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { entries, references, problems } = checkTraces(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.next"));
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const { entries, references, problems } = checkTraces(path.join(root, ".next"), migrationFiles(root));
   for (const p of problems) console.error(`MISSING ${p}`);
   console.log(`check:traces: ${entries} routes and pages, ${references} chunk references, ${problems.length} problems`);
   if (problems.length > 0) process.exit(1);

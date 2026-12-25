@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { DatabaseUpdateBanner } from "@/components/settings/DatabaseUpdate";
 import { chromeFor } from "./chrome";
 import TabBar from "./TabBar";
 
@@ -18,6 +19,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <>
           <div className="status-scrim" aria-hidden="true" />
           <main className="page-body has-tabbar" id="main">{children}</main>
+          {/* Settings has its own update row. */}
+          {pathname !== "/settings" && <DatabaseUpdateBanner />}
           <TabBar />
         </>
       ) : (

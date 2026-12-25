@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { EnableNotifications } from "@/components/EnableNotifications";
 import { ChangePassword } from "@/components/settings/ChangePassword";
+import { DatabaseUpdateRow } from "@/components/settings/DatabaseUpdate";
 import { useSyncStatus } from "@/components/SyncProvider";
 import { deviceTimeZone, useSettings, type Settings } from "@/hooks/useSettings";
 import { clearOfflineShell } from "@/lib/swWarm";
@@ -174,6 +175,10 @@ export function SettingsScreen({ lockSha }: { lockSha: string }) {
 
       <Card title="Your data">
         <a href="/api/export" download className={linkRow}>Export my data</a>
+      </Card>
+
+      <Card title="App updates">
+        <DatabaseUpdateRow />
       </Card>
 
       <Card title="Credits">
