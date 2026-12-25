@@ -10,6 +10,11 @@ const weight = (name: string) => numeric(name, { precision: 8, scale: 2, mode: "
 export type SessionStatus = "active" | "paused" | "completed" | "abandoned";
 export type TrackingType = "weighted_reps" | "bodyweight_reps" | "timed" | "distance" | "assisted";
 export type WeightUnit = "lb" | "kg";
+export type TemplateKind = "main" | "extra" | "backup";
+/** Target of one set. `unit` is present exactly when `weight` is. */
+export type SetTarget = { reps?: number; weight?: number; unit?: WeightUnit; durationSec?: number };
+/** Weekday ("0" = Sunday .. "6") -> workout_templates id. */
+export type WeekdayAssignments = Record<string, string>;
 /**
  * Snapshot of an exercise at workout time. `exerciseId`, `mediaUrl` and
  * `targetDurationSec` were added later and are optional so older rows stay valid.
@@ -24,6 +29,16 @@ export type ExerciseSnapshot = {
   mediaUrl?: string | null;
   /** Target seconds per set for timed exercises (the set rows hold actual durations). */
   targetDurationSec?: number;
+  /** Seconds of each set of one round, only when they are not all the same. */
+  targetDurationsSec?: number[];
+  // Where the exercise sat in the workout (sessions started from a sectioned template).
+  section?: string;
+  sectionPosition?: number;
+  sectionRepeats?: number;
+  /** Sets of this exercise per round; the session holds setsPerRound * sectionRepeats set rows. */
+  setsPerRound?: number;
+  /** The template's note for this exercise. */
+  note?: string;
 };
 
 export const users = pgTable(
@@ -46,6 +61,8 @@ export const settings = pgTable(
     timezone: text("timezone").notNull().default("UTC"),
     restDefaultSec: integer("rest_default_sec").notNull().default(60),
     autoRest: boolean("auto_rest").notNull().default(false),
+    /** The owner's own words, shown on Today (null: the default text). */
+    goal: text("goal"),
   },
   (t) => [check("settings_units_check", sql`${t.units} in ('lb','kg')`)],
 ).enableRLS();
@@ -63,12 +80,20 @@ export const exerciseBank = pgTable("exercise_bank", {
   sourceSha: text("source_sha"),
 }).enableRLS();
 
-export const workoutTemplates = pgTable("workout_templates", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  name: text("name").notNull(),
-  createdAt: tstz("created_at").notNull().defaultNow(),
-  updatedAt: tstz("updated_at").notNull().defaultNow(),
-}).enableRLS();
+export const workoutTemplates = pgTable(
+  "workout_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    kind: text("kind").$type<TemplateKind>().notNull().default("main"),
+    /** Null: estimated from the sets (src/lib/workout/sections.ts). */
+    durationMins: integer("duration_mins"),
+    notes: text("notes"),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+    updatedAt: tstz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [check("wt_kind_check", sql`${t.kind} in ('main','extra','backup')`)],
+).enableRLS();
 
 export const workoutTemplateItems = pgTable(
   "workout_template_items",
@@ -84,6 +109,12 @@ export const workoutTemplateItems = pgTable(
     unit: text("unit").$type<WeightUnit>().notNull().default("lb"),
     durationSec: integer("duration_sec"),
     restSec: integer("rest_sec"),
+    section: text("section").notNull().default("Workout"),
+    sectionPosition: integer("section_position").notNull().default(0),
+    sectionRepeats: integer("section_repeats").notNull().default(1),
+    note: text("note"),
+    /** Per-set targets of one round. Null: every set has the target_* / duration_sec values above. */
+    setsDetail: jsonb("sets_detail").$type<SetTarget[]>(),
   },
   (t) => [
     check("wti_unit_check", sql`${t.unit} in ('lb','kg')`),
@@ -91,6 +122,7 @@ export const workoutTemplateItems = pgTable(
       "wti_tracking_check",
       sql`${t.trackingType} in ('weighted_reps','bodyweight_reps','timed','distance','assisted')`,
     ),
+    check("wti_section_repeats_check", sql`${t.sectionRepeats} between 1 and 20`),
     index("wti_template_idx").on(t.templateId),
   ],
 ).enableRLS();
@@ -100,6 +132,8 @@ export const scheduleVersions = pgTable("schedule_versions", {
   effectiveFrom: date("effective_from", { mode: "string" }).notNull(),
   weekdays: integer("weekdays").array().notNull(),
   templateId: uuid("template_id").references(() => workoutTemplates.id, { onDelete: "set null" }),
+  /** Which workout each weekday has. Days in `weekdays` without an entry are "a workout day, any workout". */
+  assignments: jsonb("assignments").$type<WeekdayAssignments>().notNull().default(sql`'{}'::jsonb`),
   createdAt: tstz("created_at").notNull().defaultNow(),
 }).enableRLS();
 
@@ -109,6 +143,8 @@ export const scheduleOverrides = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     date: date("date", { mode: "string" }).notNull(),
     scheduled: boolean("scheduled").notNull(),
+    /** The workout planned for this date (null: whatever the weekday has). */
+    templateId: uuid("template_id").references(() => workoutTemplates.id, { onDelete: "set null" }),
   },
   (t) => [unique("schedule_overrides_date_unique").on(t.date)],
 ).enableRLS();

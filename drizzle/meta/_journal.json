@@ -43,6 +43,13 @@
       "when": 1797673331594,
       "tag": "0005_single_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798184589940,
+      "tag": "0006_sectioned_workouts",
+      "breakpoints": true
     }
   ]
 }
