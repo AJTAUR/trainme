@@ -1,30 +1,29 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
-import { TemplateValidationError, deleteTemplate, updateTemplate } from "@/lib/templates";
+import { RequestError, readJson, route } from "@/lib/http";
+import { MAX_TEMPLATE_BYTES, deleteTemplate, getTemplate, updateTemplate } from "@/lib/templates";
+import { isUuid } from "@/lib/uuid";
 
 export const runtime = "nodejs";
 
 type Ctx = { params: Promise<{ id: string }> };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const badId = () => NextResponse.json({ error: "Invalid id" }, { status: 400 });
-const notFound = () => NextResponse.json({ error: "Template not found" }, { status: 404 });
 
-export async function PUT(req: Request, { params }: Ctx) {
+async function idFrom({ params }: Ctx): Promise<string> {
   const { id } = await params;
-  if (!UUID.test(id)) return badId();
-  let body: unknown;
-  try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
-  try {
-    const t = await updateTemplate(getDb(), id, body);
-    return t ? NextResponse.json(t) : notFound();
-  } catch (e) {
-    if (e instanceof TemplateValidationError) return NextResponse.json({ error: e.message }, { status: 400 });
-    throw e;
-  }
+  if (!isUuid(id)) throw new RequestError("Invalid id");
+  return id;
 }
+const orNotFound = (body: unknown) => {
+  if (!body) throw new RequestError("Template not found", 404);
+  return NextResponse.json(body);
+};
 
-export async function DELETE(_req: Request, { params }: Ctx) {
-  const { id } = await params;
-  if (!UUID.test(id)) return badId();
-  return (await deleteTemplate(getDb(), id)) ? NextResponse.json({ ok: true }) : notFound();
-}
+export const GET = route(async (_req: Request, ctx: Ctx) => orNotFound(await getTemplate(getDb(), await idFrom(ctx))));
+
+export const PUT = route(async (req: Request, ctx: Ctx) => {
+  const id = await idFrom(ctx);
+  return orNotFound(await updateTemplate(getDb(), id, await readJson(req, MAX_TEMPLATE_BYTES)));
+});
+
+export const DELETE = route(async (_req: Request, ctx: Ctx) =>
+  orNotFound((await deleteTemplate(getDb(), await idFrom(ctx))) && { ok: true }));

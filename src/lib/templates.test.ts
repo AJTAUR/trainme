@@ -1,10 +1,11 @@
 // @vitest-environment node
+import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createTestDb } from "@/db/testDb";
 import type { Db } from "@/db/client";
-import { workoutTemplateItems, exerciseBank, sessionExercises, sessionSets, sessions } from "@/db/schema";
+import { exerciseBank, scheduleVersions, sessionExercises, sessionSets, sessions } from "@/db/schema";
 import {
-  TemplateValidationError, convertTemplatesUnit, createTemplate, deleteTemplate,
+  TemplateValidationError, convertTemplatesUnit, createTemplate, deleteTemplate, getTemplate,
   listTemplates, updateTemplate, type TemplateItem,
 } from "./templates";
 
@@ -38,22 +39,15 @@ describe("templates", () => {
     expect(r.items).toEqual([pushup, squat]);
   });
 
-  it("failed item insert during PUT leaves the old items in place", async () => {
+  it("a write the database rejects changes nothing: the replace is one atomic statement", async () => {
     const t = await createTemplate(db, { name: "Day A", items: [squat, plank] });
-    const failing = new Proxy(db, {
-      get(target, prop) {
-        if (prop === "insert") {
-          return (table: unknown) => {
-            if (table === workoutTemplateItems) throw new Error("boom");
-            return target.insert(table as never);
-          };
-        }
-        const v = Reflect.get(target, prop);
-        return typeof v === "function" ? v.bind(target) : v;
-      },
-    }) as Db;
-    await expect(updateTemplate(failing, t.id, { name: "Day B", items: [pushup] })).rejects.toThrow("boom");
-    expect((await listTemplates(db))[0].items).toEqual([squat, plank]);
+    await db.execute(sql.raw("alter table workout_template_items add constraint no_pushup check (exercise_id <> 'pushup')"));
+    await expect(updateTemplate(db, t.id, { name: "Day B", items: [squat, pushup] })).rejects.toThrow();
+    const [after] = await listTemplates(db);
+    expect(after.name).toBe("Day A");
+    expect(after.items).toEqual([squat, plank]);
+    await expect(createTemplate(db, { name: "Day C", items: [squat, pushup] })).rejects.toThrow();
+    expect(await listTemplates(db)).toHaveLength(1);
   });
 
   it("update of a missing template returns null", async () => {
@@ -113,5 +107,127 @@ describe("convertTemplatesUnit", () => {
     const [set] = await db.select().from(sessionSets);
     expect(set.actualWeight).toBe(20);
     expect(set.unit).toBe("lb");
+  });
+});
+
+describe("sectioned templates", () => {
+  const input = {
+    name: "Test Upper", kind: "extra", durationMins: 40, notes: "Easy pace",
+    sections: [
+      { name: "Warm-up", repeats: 1, items: [{ exerciseId: "plank", trackingType: "timed", sets: [{ durationSec: 30 }] }] },
+      { name: "Superset", repeats: 3, items: [
+        { exerciseId: "squat", trackingType: "weighted_reps", sets: [{ reps: 10, weight: 50, unit: "lb" }, { reps: 8, weight: 60, unit: "lb" }], note: "Slow down" },
+        { exerciseId: "pushup", sets: [{ reps: 15 }] },
+      ] },
+    ],
+  };
+
+  it("saves and returns sections, kind, minutes, notes and equipment, plus flat items for older screens", async () => {
+    await db.update(exerciseBank).set({ equipment: "barbell" }).where(eq(exerciseBank.id, "squat"));
+    const t = await createTemplate(db, input);
+    expect(await getTemplate(db, t.id)).toEqual(t);
+    expect(await listTemplates(db)).toEqual([t]);
+    expect(t).toMatchObject({ name: "Test Upper", kind: "extra", durationMins: 40, notes: "Easy pace" });
+    // work 30 + 3*(30+24+45) s, 9 rests of 60 s = 867 s
+    expect(t.estimatedMinutes).toBe(15);
+    expect(t.equipment.map((e) => e.id)).toEqual(["barbell", "bodyweight"]);
+    expect(t.sections).toEqual([
+      { name: "Warm-up", repeats: 1, items: [{ exerciseId: "plank", name: "Plank", trackingType: "timed", sets: [{ durationSec: 30 }] }] },
+      { name: "Superset", repeats: 3, items: [
+        { exerciseId: "squat", name: "Squat", trackingType: "weighted_reps", note: "Slow down", sets: input.sections[1].items[0].sets },
+        { exerciseId: "pushup", name: "Push-up", trackingType: "bodyweight_reps", sets: [{ reps: 15 }] },
+      ] },
+    ]);
+    expect(t.items).toEqual([
+      { exerciseId: "plank", trackingType: "timed", sets: 1, durationSec: 30, unit: "lb", section: "Warm-up", sectionPosition: 0, sectionRepeats: 1 },
+      { exerciseId: "squat", trackingType: "weighted_reps", sets: 2, reps: 10, weight: 50, unit: "lb", note: "Slow down",
+        section: "Superset", sectionPosition: 1, sectionRepeats: 3, setsDetail: input.sections[1].items[0].sets },
+      { exerciseId: "pushup", trackingType: "bodyweight_reps", sets: 1, reps: 15, unit: "lb", section: "Superset", sectionPosition: 1, sectionRepeats: 3 },
+    ]);
+  });
+
+  it("an update that sends back the returned sections changes nothing", async () => {
+    const t = await createTemplate(db, input);
+    expect(await updateTemplate(db, t.id, { name: t.name, sections: t.sections })).toEqual(t);
+  });
+
+  it("a legacy template reads as one section and its items keep exactly the old shape", async () => {
+    const t = await createTemplate(db, { name: "Day A", items: [squat, plank] });
+    expect(t).toMatchObject({ kind: "main", durationMins: null, notes: null });
+    expect(t.items).toEqual([squat, plank]);
+    expect(t.sections).toEqual([{ name: "Workout", repeats: 1, items: [
+      { exerciseId: "squat", name: "Squat", trackingType: "weighted_reps", sets: Array(3).fill({ reps: 5, weight: 20, unit: "lb" }) },
+      { exerciseId: "plank", name: "Plank", trackingType: "timed", sets: Array(2).fill({ durationSec: 60 }) },
+    ] }]);
+  });
+
+  describe("an older screen saving flat items of a sectioned template", () => {
+    it("keeps kind, minutes, notes, sections, notes per exercise and per-set targets", async () => {
+      const t = await createTemplate(db, input);
+      expect(await updateTemplate(db, t.id, { name: t.name, items: t.items })).toEqual(t);
+    });
+    it("null clears minutes and notes", async () => {
+      const t = await createTemplate(db, input);
+      expect(await updateTemplate(db, t.id, { name: t.name, items: t.items, durationMins: null, notes: null })).toMatchObject({ durationMins: null, notes: null, kind: "extra" });
+    });
+    it("a new item without a section joins the section of the item before it", async () => {
+      const t = await createTemplate(db, input);
+      const u = await updateTemplate(db, t.id, { name: t.name, items: [...t.items, squat] });
+      expect(u!.sections.map((s) => s.items.length)).toEqual([1, 3]);
+    });
+    it("more or fewer sets extend or cut the per-set targets; a changed target replaces them", async () => {
+      const t = await createTemplate(db, input);
+      const save = async (patch: Partial<TemplateItem>) =>
+        (await updateTemplate(db, t.id, { name: t.name, items: t.items.map((i) => (i.exerciseId === "squat" ? { ...i, ...patch } : i)) }))!.sections[1].items[0].sets;
+      const [a, b] = input.sections[1].items[0].sets;
+      expect(await save({ sets: 3 })).toEqual([a, b, b]);
+      expect(await save({ sets: 1 })).toEqual([a]);
+      expect(await save({ reps: 12 })).toEqual([{ reps: 12, weight: 50, unit: "lb" }, { reps: 12, weight: 50, unit: "lb" }]);
+    });
+    it("items moved between sections are stored in play order with sections renumbered from 0", async () => {
+      const t = await createTemplate(db, input);
+      const [p, s, u] = t.items;
+      const out = await updateTemplate(db, t.id, { name: t.name, items: [s, u, { ...p, sectionPosition: 7 }] });
+      expect(out!.items.map((i) => [i.exerciseId, i.sectionPosition])).toEqual([["squat", 0], ["pushup", 0], ["plank", 1]]);
+    });
+  });
+
+  const sec = (over: object = {}, item: object = {}) => ({
+    name: "x", sections: [{ name: "S", repeats: 1, items: [{ exerciseId: "squat", trackingType: "weighted_reps", sets: [{ reps: 5 }], ...item }], ...over }],
+  });
+  it.each<[string, object]>([
+    ["repeats 0", sec({ repeats: 0 })], ["repeats 21", sec({ repeats: 21 })], ["repeats 1.5", sec({ repeats: 1.5 })],
+    ["empty section name", sec({ name: "  " })], ["long section name", sec({ name: "x".repeat(61) })],
+    ["empty section", sec({ items: [] })], ["no sets", sec({}, { sets: [] })], ["21 sets", sec({}, { sets: Array(21).fill({ reps: 5 }) })],
+    ["reps 0", sec({}, { sets: [{ reps: 0 }] })], ["empty set", sec({}, { sets: [{}] })], ["set not an object", sec({}, { sets: [5] })],
+    ["weight without unit", sec({}, { sets: [{ reps: 5, weight: 10 }] })], ["negative weight", sec({}, { sets: [{ reps: 5, weight: -1, unit: "lb" }] })],
+    ["bad unit", sec({}, { sets: [{ reps: 5, weight: 1, unit: "st" }] })], ["7201 seconds", sec({}, { sets: [{ durationSec: 7201 }] })],
+    ["timed set without seconds", sec({}, { trackingType: "timed", sets: [{ reps: 5 }] })],
+    ["long note", sec({}, { note: "x".repeat(501) })], ["note not text", sec({}, { note: 5 })],
+    ["unknown exercise", sec({}, { exerciseId: "nope" })], ["bad kind", { ...sec(), kind: "other" }],
+    ["0 minutes", { ...sec(), durationMins: 0 }], ["601 minutes", { ...sec(), durationMins: 601 }], ["long notes", { ...sec(), notes: "x".repeat(2001) }],
+    ["31 sections", { name: "x", sections: Array(31).fill(sec().sections[0]) }],
+    ["101 exercises", sec({ items: Array(101).fill(sec().sections[0].items[0]) })],
+    ["more than 1000 sets over all rounds", sec({ repeats: 20, items: Array(3).fill({ exerciseId: "squat", sets: Array(20).fill({ reps: 5 }) }) })],
+    ["flat item with repeats 21", { name: "x", items: [{ ...squat, section: "S", sectionPosition: 0, sectionRepeats: 21 }] }],
+    ["neither items nor sections", { name: "x" }],
+  ])("rejects %s", async (_n, payload) => {
+    await expect(createTemplate(db, payload)).rejects.toBeInstanceOf(TemplateValidationError);
+    expect(await listTemplates(db)).toEqual([]);
+  });
+
+  it("unit conversion also converts per-set targets", async () => {
+    const t = await createTemplate(db, input);
+    expect(await convertTemplatesUnit(db, "kg")).toBe(1);
+    const after = await getTemplate(db, t.id);
+    expect(after!.sections[1].items[0].sets).toEqual([{ reps: 10, weight: 25, unit: "kg" }, { reps: 8, weight: 25, unit: "kg" }]);
+    expect(await convertTemplatesUnit(db, "kg")).toBe(0);
+  });
+
+  it("deleting a template also removes it from the weekday plan", async () => {
+    const [a, b] = [await createTemplate(db, input), await createTemplate(db, { name: "B", items: [squat] })];
+    await db.insert(scheduleVersions).values({ effectiveFrom: "2026-12-01", weekdays: [0, 2], assignments: { 0: a.id, 2: b.id } });
+    await deleteTemplate(db, a.id);
+    expect((await db.select().from(scheduleVersions))[0]).toMatchObject({ weekdays: [0, 2], assignments: { 2: b.id } });
   });
 });

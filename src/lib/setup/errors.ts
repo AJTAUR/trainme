@@ -47,3 +47,12 @@ export function isUniqueViolation(err: unknown): boolean {
 export function errorLabel(err: unknown): string {
   return codesOf(err)[0] ?? (err instanceof Error ? err.name : "unknown");
 }
+
+/**
+ * A column or table this version needs does not exist: new code is running on a database that has
+ * not had its latest migration yet (undefined_column, undefined_table).
+ */
+export function isOutdatedSchema(err: unknown): boolean {
+  const codes = codesOf(err);
+  return codes.includes("42703") || codes.includes("42P01");
+}
