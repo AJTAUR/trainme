@@ -86,3 +86,9 @@ Owner asks: **icon-only bottom bar, smaller, bigger better icons** (done in Phas
 | react-body-highlighter (giavinh79, MIT) / Plexapro fork | MIT | Front/back muscle map with highlighted muscles; our dataset's muscle names map to its muscle ids. Candidate for the exercise "info" sheet (Phase 3/4); verify license and size before adding. |
 | workout-cool (snouzy) | MIT | Next.js fitness app with exercise database and plan builder; reference for exercise detail layout. |
 | yuhonas/free-exercise-db (already used) | Unlicense | exercise names, muscles, instructions, still images |
+
+## Addendum C (owner request): manage workouts
+Every workout the owner creates or imports can be edited and deleted from the UI, with no hidden screens:
+- Workouts list: each card has a visible "⋯" button (44px) with **Edit**, **Duplicate**, **Delete**; the workout preview screen header has the same menu. Edit opens the builder; Delete asks "Delete <name>? Past sessions keep their history." (confirm sheet, not window.confirm), then removes it and clears it from the weekly plan/overrides (plan day becomes a rest day with a notice). Undo toast for 6 seconds (soft delete via `deleted_at`, hard purge later) if cheap; otherwise a clear confirm.
+- Deleting never changes completed sessions or the streak (sessions snapshot their exercises).
+- Builder is reachable from "New workout" (Workouts header) and "Edit"; the existing delete button inside the builder stays.
