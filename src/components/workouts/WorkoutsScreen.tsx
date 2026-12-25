@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ChevronRightIcon, DumbbellIcon, PlusIcon } from "@/components/icons";
+import { ChevronRightIcon, DumbbellIcon, LibraryIcon, PlusIcon } from "@/components/icons";
 import PageHeader from "@/components/shell/PageHeader";
 import type { Template } from "@/lib/templates";
 
@@ -27,7 +27,6 @@ export default function WorkoutsScreen() {
   }, []);
 
   const current = WORKOUT_TABS.find((t) => t.id === tab)!;
-  const pill = "flex min-h-11 items-center gap-1.5 rounded-full bg-surface px-4 text-[15px] font-semibold shadow-soft";
 
   return (
     <>
@@ -35,7 +34,9 @@ export default function WorkoutsScreen() {
         title="Workouts"
         actions={
           <>
-            <Link href="/library" className={pill}>Exercise library</Link>
+            <Link href="/library" aria-label="Exercise library" title="Exercise library" className="flex h-11 w-11 items-center justify-center rounded-full bg-surface text-ink shadow-soft">
+              <LibraryIcon size={22} />
+            </Link>
             <Link href="/templates/new" aria-label="New workout" className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-ink shadow-soft">
               <PlusIcon size={22} />
             </Link>
@@ -43,7 +44,7 @@ export default function WorkoutsScreen() {
         }
       />
 
-      <div role="tablist" aria-label="Workout lists" className="mx-5 flex gap-1 border-b border-line">
+      <div role="tablist" aria-label="Workout lists" className="mx-4 flex border-b border-line">
         {WORKOUT_TABS.map((t) => (
           <button
             key={t.id}
@@ -53,7 +54,7 @@ export default function WorkoutsScreen() {
             aria-selected={tab === t.id}
             aria-controls="wpanel"
             onClick={() => setTab(t.id)}
-            className={`-mb-px min-h-11 flex-1 whitespace-nowrap border-b-2 px-1 text-[14px] font-semibold ${
+            className={`-mb-px min-h-11 flex-1 whitespace-nowrap border-b-2 px-0.5 text-[13px] font-semibold ${
               tab === t.id ? "border-primary text-primary" : "border-transparent text-muted"
             }`}
           >

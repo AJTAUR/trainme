@@ -12,7 +12,6 @@ const IPHONE_UA =
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: "**/*.spec.ts",
   globalSetup: "./e2e/global-setup.ts",
   fullyParallel: false,
   workers: 1,
@@ -20,6 +19,11 @@ export default defineConfig({
   timeout: 120_000,
   expect: { timeout: 15_000 },
   reporter: [["list"]],
+  // "layout" runs after "smoke" so it sees a populated account (schedule, a workout, a finished session).
+  projects: [
+    { name: "smoke", testMatch: "smoke.spec.ts" },
+    { name: "layout", testMatch: "layout.spec.ts", dependencies: ["smoke"] },
+  ],
   use: {
     baseURL,
     viewport: { width: 390, height: 844 },

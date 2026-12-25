@@ -138,12 +138,15 @@ a:active > .tab-pill {
   pointer-events: none;
 }
 
-button,
-input,
-select,
-textarea {
-  font: inherit;
-  color: inherit;
+@layer base {
+  /* In the base layer so Tailwind utilities (text-primary-ink, ...) still win. */
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
 }
 
 /* Two stacked images alternating: 1.2s per frame, 2.4s cycle. */
