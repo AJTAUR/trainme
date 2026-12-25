@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSyncStatus } from "@/components/SyncProvider";
 import { SyncStatusChip } from "@/components/workout/SyncStatusChip";
-import { CalendarIcon, CheckIcon, ChevronRightIcon, CloseIcon, DumbbellIcon, FlameIcon, SettingsIcon } from "@/components/icons";
+import { CalendarIcon, CheckIcon, ChevronRightIcon, ClockIcon, CloseIcon, DumbbellIcon, FlameIcon, PlusIcon, SettingsIcon } from "@/components/icons";
 import { useSettings } from "@/hooks/useSettings";
 import StreakCard, { type StreakData } from "@/components/StreakCard";
 import WeekStrip from "@/components/WeekStrip";
 import WeeklyDaysEditor from "./WeeklyDaysEditor";
+import WorkoutCardBody from "@/components/workouts/WorkoutCardBody";
+import type { PlannedDay } from "@/lib/home/workoutsApi";
 import { addDays, isScheduled, localDate, type Override, type ScheduleVersion } from "@/lib/schedule";
 import { completedDates, dayState } from "@/lib/home/dayState";
 import { addWeeks, longDateLabel, monthsBetween, weekStart as weekStartOf } from "@/lib/home/week";
@@ -19,7 +21,7 @@ type SessionRow = {
   id: string; status: string; startedAt: string; timezone: string; durationMs: number | null; setCount: number; exerciseNames: string[];
 };
 type TemplateLite = { id: string; name: string; count: number };
-type Data = { schedule: Schedule; streak: StreakData; sessions: SessionRow[]; templates: TemplateLite[] };
+type Data = { schedule: Schedule; streak: StreakData; sessions: SessionRow[]; templates: TemplateLite[]; planned: PlannedDay[] };
 
 const SESSION_PAGE = 30;
 const DEFAULT_GOAL = "Be able to be more flexible and light";
@@ -46,7 +48,10 @@ async function fetchAll(): Promise<Data | Error> {
     const [streak, sessions, templates] = await Promise.all([
       getJson<StreakData>("/api/streak"), getJson<SessionRow[]>(`/api/sessions?limit=${SESSION_PAGE}`), getJson<{ id: string; name?: string; items?: unknown[] }[]>("/api/templates"),
     ]);
-    return { schedule, streak, sessions, templates: templates.map((t) => ({ id: t.id, name: t.name ?? "Workout", count: t.items?.length ?? 0 })) };
+    // The planned workouts of the next two weeks; Today still works without them (older database, offline).
+    const planned = await getJson<{ days?: PlannedDay[] }>(`/api/workouts/upcoming?days=14${tzQuery().replace("?", "&")}`)
+      .then((r) => (Array.isArray(r?.days) ? r.days : []), () => [] as PlannedDay[]);
+    return { schedule, streak, sessions, planned, templates: templates.map((t) => ({ id: t.id, name: t.name ?? "Workout", count: t.items?.length ?? 0 })) };
   } catch (e) {
     return e instanceof Error ? e : new Error("Could not load");
   }
@@ -64,7 +69,7 @@ export default function HomeScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
-  const { ownerEmail } = useSettings();
+  const { ownerEmail, settings } = useSettings();
   // null = follow "today" (so the screen stays right across midnight); a date once the user picks one.
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [weekOverride, setWeekOverride] = useState<string | null>(null);
@@ -163,7 +168,7 @@ export default function HomeScreen() {
   if (loadError) return <>{renderHeader(null)}<p role="alert" className="px-5 text-danger">{loadError}</p></>;
   if (!data) return <>{renderHeader(null)}<p className="px-5 text-muted">Loading…</p></>;
 
-  const { schedule, streak, sessions, templates } = data;
+  const { schedule, streak, sessions, templates, planned } = data;
   const { today, versions, overrides } = schedule;
   const credited = completedDates(sessions);
   for (const dates of Object.values(cal)) for (const d of dates) credited.add(d);
@@ -186,7 +191,8 @@ export default function HomeScreen() {
   const selectDay = (d: string) => { setSelectedDate(d); setPicking(false); setError(null); };
   const jumpToToday = () => { setWeekOverride(null); selectDay(today); };
   const moveTo = (d: string) => void mutate([{ move: { from: today, to: d } }]);
-  const workoutName = templates.length === 1 ? templates[0].name : "Your workout";
+  const plannedWorkouts = planned.find((d) => d.date === selected)?.workouts ?? [];
+  const workoutName = plannedWorkouts.length === 1 ? plannedWorkouts[0].name : templates.length === 1 ? templates[0].name : "Your workout";
   const workoutMeta = templates.length === 1
     ? `${templates[0].count} ${templates[0].count === 1 ? "exercise" : "exercises"}`
     : `${templates.length} saved ${templates.length === 1 ? "workout" : "workouts"}`;
@@ -213,7 +219,7 @@ export default function HomeScreen() {
       <div className="space-y-5 pb-2">
         <section aria-label="Goal" className="mx-4 rounded-card bg-goal px-4 py-3.5 text-goal-ink">
           <p className="text-xs font-semibold uppercase tracking-wide opacity-70">Your goal</p>
-          <p className="mt-0.5 text-[17px] font-semibold leading-snug">{DEFAULT_GOAL}</p>
+          <p className="mt-0.5 text-[17px] font-semibold leading-snug">{settings?.goal || DEFAULT_GOAL}</p>
         </section>
 
         <div className="flex items-center justify-between gap-3 px-5">
@@ -257,6 +263,20 @@ export default function HomeScreen() {
             </div>
           ) : selScheduled ? (
             <>
+              {plannedWorkouts.length > 0 ? plannedWorkouts.map((w) => (
+                <div key={w.id} className="overflow-hidden rounded-card bg-surface shadow-soft">
+                  <Link href={`/workouts/${w.id}`} className="block active:bg-chip" aria-label={`${w.name}, preview`}>
+                    <WorkoutCardBody card={w} />
+                  </Link>
+                  {isToday && (
+                    <div className="px-4 pb-4">
+                      <Link href={`/workout?start=${w.id}`} className="flex min-h-12 w-full items-center justify-center rounded-field bg-primary text-base font-semibold text-primary-ink">
+                        Start workout
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              )) : (
               <div className="rounded-card bg-surface p-4 shadow-soft">
                 <div className="flex items-center gap-3">
                   <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-field bg-primary/10 text-primary"><DumbbellIcon size={24} /></span>
@@ -272,12 +292,13 @@ export default function HomeScreen() {
                   </Link>
                 )}
               </div>
+              )}
               {isToday && (
                 <button
                   type="button" onClick={() => setPicking((p) => !p)}
                   className="flex min-h-11 w-full items-center justify-center rounded-full bg-surface text-[15px] font-semibold shadow-soft"
                 >
-                  Move today&apos;s workout
+                  Move Workouts
                 </button>
               )}
               {isToday && picking && (
@@ -315,6 +336,17 @@ export default function HomeScreen() {
           )}
           {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         </section>
+
+        <nav aria-label="Extras and backups" className="grid grid-cols-2 gap-3 px-4">
+          <Link href="/workouts?tab=extras" className="flex min-h-14 items-center gap-3 rounded-card bg-surface px-4 shadow-soft active:bg-chip">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-primary"><PlusIcon size={20} weight="bold" /></span>
+            <span className="text-[16px] font-semibold">Extras</span>
+          </Link>
+          <Link href="/workouts?tab=backups" className="flex min-h-14 items-center gap-3 rounded-card bg-surface px-4 shadow-soft active:bg-chip">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-primary"><ClockIcon size={20} /></span>
+            <span className="text-[16px] font-semibold">Backups</span>
+          </Link>
+        </nav>
 
         <div className="space-y-4 px-4">
           <StreakCard streak={streak} />

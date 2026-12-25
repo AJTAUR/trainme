@@ -151,11 +151,11 @@ describe("HomeScreen", () => {
     await waitFor(() => expect(calls.some((c) => c.url === "/api/sessions/calendar?month=2026-11")).toBe(true));
   });
 
-  it("Move today's workout sends ONE move request, disables already-scheduled days", async () => {
+  it("Move Workouts sends ONE move request, disables already-scheduled days", async () => {
     mock({ versions: [{ effectiveFrom: "2026-12-01", weekdays: [4, 6] }] }); // Thu today, Sat scheduled
     render(<HomeScreen />);
     await screen.findByRole("link", { name: /start workout/i });
-    fireEvent.click(screen.getByRole("button", { name: /move today/i }));
+    fireEvent.click(screen.getByRole("button", { name: /move workouts/i }));
     expect((screen.getByRole("button", { name: /12-12.*already scheduled/i }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "12-11" }));
     await waitFor(() => expect(calls.some((c) => c.init?.method === "POST")).toBe(true));
@@ -170,7 +170,7 @@ describe("HomeScreen", () => {
     await screen.findByRole("link", { name: /start workout/i });
     const before = calls.length;
     postFails = true;
-    fireEvent.click(screen.getByRole("button", { name: /move today/i }));
+    fireEvent.click(screen.getByRole("button", { name: /move workouts/i }));
     fireEvent.click(screen.getByRole("button", { name: "12-11" }));
     expect((await screen.findAllByText("boom")).length).toBeGreaterThan(0);
     await waitFor(() => expect(calls.slice(before).some((c) => c.url.startsWith("/api/schedule") && !c.init?.method)).toBe(true));
@@ -181,5 +181,45 @@ describe("HomeScreen", () => {
     render(<HomeScreen />);
     expect(await screen.findByText(/Last workout: 2026-12-08/)).toBeTruthy();
     expect(screen.getByText(/Bonus workouts: 0/)).toBeTruthy();
+  });
+});
+
+describe("HomeScreen with assigned workouts", () => {
+  const card = (id: string, name: string) => ({
+    id, name, kind: "main", minutes: 45, minutesEstimated: false, exerciseCount: 6,
+    equipment: [{ id: "dumbbells", label: "Dumbbells" }, { id: "bench", label: "Bench" }],
+  });
+  function mockPlanned(days: unknown[], goal: string | null = null) {
+    mock({});
+    const base = fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/workouts/upcoming")) return { ok: true, status: 200, json: async () => ({ today: TODAY, days }) } as Response;
+      if (url.startsWith("/api/settings")) return { ok: true, status: 200, json: async () => ({ units: "lb", timezone: "UTC", restDefaultSec: 60, autoRest: false, goal }) } as Response;
+      return base(url, init);
+    }));
+  }
+
+  it("shows the assigned workout: name, minutes, equipment, preview link and its own Start", async () => {
+    mockPlanned([{ date: TODAY, scheduled: true, workouts: [card("w1", "Upper Body")] }]);
+    render(<HomeScreen />);
+    expect(await screen.findByText("Upper Body")).toBeTruthy();
+    expect(screen.getByText(/45 mins · 6 exercises/)).toBeTruthy();
+    expect(screen.getByText("Dumbbells")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Upper Body, preview/ }).getAttribute("href")).toBe("/workouts/w1");
+    expect(screen.getByRole("link", { name: /start workout/i }).getAttribute("href")).toBe("/workout?start=w1");
+  });
+
+  it("rest day text, Move Workouts and the Extras / Backups shortcuts", async () => {
+    mock({ versions: [{ effectiveFrom: "2026-12-01", weekdays: [1] }] });
+    render(<HomeScreen />);
+    expect(await screen.findByText("No workouts scheduled today. Take time to rest and recharge.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Extras" }).getAttribute("href")).toBe("/workouts?tab=extras");
+    expect(screen.getByRole("link", { name: "Backups" }).getAttribute("href")).toBe("/workouts?tab=backups");
+  });
+
+  it("the goal card shows the saved goal", async () => {
+    mockPlanned([], "Run a 10k in spring");
+    render(<HomeScreen />);
+    expect(await screen.findByText("Run a 10k in spring")).toBeTruthy();
   });
 });

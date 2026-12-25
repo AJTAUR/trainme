@@ -32,6 +32,33 @@ const puts = () => calls.filter((c) => c.method === "PUT");
 const WARNING = /Saved workout weights will be converted and rounded \(for example 20 lb becomes 10 kg\)\. Switching back may not return the original numbers\. Past workouts keep the unit they were logged in\./;
 
 describe("SettingsScreen", () => {
+  it("saves the goal from the Your goal field and can clear it", async () => {
+    render(<SettingsScreen lockSha="abc123" />);
+    const field = await screen.findByLabelText("Shown on Today");
+    const save = screen.getByRole("button", { name: "Save goal" });
+    expect(save).toBeDisabled();
+    fireEvent.change(field, { target: { value: "  Run a 10k  " } });
+    fireEvent.click(save);
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].body).toEqual({ goal: "Run a 10k" });
+    expect(await screen.findByText("Goal saved.")).toBeTruthy();
+  });
+
+  it("an emptied goal is sent as null", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ url, method, body });
+      if (method === "GET") return Response.json({ ...initial, goal: "Old goal" });
+      return Response.json({ settings: { ...initial, ...body }, convertedTemplates: 0 });
+    }));
+    render(<SettingsScreen lockSha="abc123" />);
+    fireEvent.change(await screen.findByLabelText("Shown on Today"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save goal" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].body).toEqual({ goal: null });
+  });
+
   it("hands the owner's email to the change-password form as a hidden username field", async () => {
     const { container } = render(<SettingsScreen lockSha="abc123" />);
     await screen.findByRole("radio", { name: "kg" });

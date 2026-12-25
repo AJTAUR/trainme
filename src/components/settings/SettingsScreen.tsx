@@ -39,6 +39,7 @@ export function SettingsScreen({ lockSha }: { lockSha: string }) {
   const sync = useSyncStatus();
   const [pendingUnit, setPendingUnit] = useState<"lb" | "kg" | null>(null);
   const [tzDraft, setTzDraft] = useState<string | null>(null);
+  const [goalDraft, setGoalDraft] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -80,6 +81,22 @@ export function SettingsScreen({ lockSha }: { lockSha: string }) {
     <div className="space-y-4 px-4 pb-4">
       {error && <p role="alert" className="rounded-field bg-danger-bg p-3 text-sm text-danger">{error}</p>}
       {message && <p role="status" className="rounded-field bg-chip p-3 text-sm">{message}</p>}
+
+      <Card title="Your goal">
+        <label className="block text-sm text-muted" htmlFor="goal">Shown on Today</label>
+        <input
+          id="goal" value={goalDraft ?? settings.goal ?? ""} onChange={(e) => setGoalDraft(e.target.value)} maxLength={200}
+          placeholder="Be able to be more flexible and light" autoComplete="off"
+          className="min-h-12 w-full rounded-field border border-line bg-chip px-3 text-base"
+        />
+        <button
+          type="button" disabled={busy || goalDraft === null || goalDraft.trim() === (settings.goal ?? "")}
+          onClick={async () => { if (await save({ goal: goalDraft!.trim() || null })) { setGoalDraft(null); setMessage("Goal saved."); } }}
+          className={`${btn} w-full disabled:opacity-50`}
+        >
+          Save goal
+        </button>
+      </Card>
 
       <Card title="Units">
         <div role="radiogroup" aria-label="Weight unit" className="grid grid-cols-2 gap-2">
