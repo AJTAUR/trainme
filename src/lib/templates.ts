@@ -1,7 +1,7 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import {
-  exerciseBank, scheduleVersions, settings, workoutTemplateItems, workoutTemplates,
+  exerciseBank, scheduleOverrides, scheduleVersions, settings, workoutTemplateItems, workoutTemplates,
   type SetTarget, type TemplateKind, type TrackingType,
 } from "@/db/schema";
 import { RequestError } from "./http";
@@ -400,16 +400,43 @@ export async function updateTemplate(db: Db, id: string, input: unknown): Promis
   return getTemplate(db, id);
 }
 
-export async function deleteTemplate(db: Db, id: string): Promise<boolean> {
-  // The weekday plan is JSON (no foreign key), so it is cleaned here; other references are set null by the database.
-  const versions = await db.select({ id: scheduleVersions.id, assignments: scheduleVersions.assignments }).from(scheduleVersions);
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/**
+ * Deletes a workout and takes it out of the plan. Every weekday that had it becomes a rest day
+ * from `today` on (a version that started earlier is never edited: a new version starts today, so
+ * past days and the streak stay as they were), and overrides from today on that point to it are
+ * removed. Sessions snapshot their exercises, so history is untouched. Returns the weekdays it was
+ * removed from, or null if the workout does not exist. Writes run in this order (plan, overrides,
+ * workout) because neon-http has no transactions: a failure in between leaves the workout still there.
+ */
+export async function deleteTemplate(db: Db, id: string, today: string): Promise<{ removedFromPlan: string[] } | null> {
+  const [existing] = await db.select({ id: workoutTemplates.id }).from(workoutTemplates).where(eq(workoutTemplates.id, id));
+  if (!existing) return null;
+  const versions = await db.select().from(scheduleVersions).orderBy(asc(scheduleVersions.effectiveFrom));
+  const current = versions.filter((v) => v.effectiveFrom <= today).at(-1);
+  const removed = new Set<number>();
   for (const v of versions) {
-    const kept = Object.entries(v.assignments).filter(([, templateId]) => templateId !== id);
-    if (kept.length === Object.keys(v.assignments).length) continue;
-    await db.update(scheduleVersions).set({ assignments: Object.fromEntries(kept) }).where(eq(scheduleVersions.id, v.id));
+    const hit = Object.entries(v.assignments).filter(([, templateId]) => templateId === id).map(([day]) => Number(day));
+    if (!hit.length) continue;
+    const values = {
+      weekdays: v.weekdays.filter((d) => !hit.includes(d)),
+      assignments: Object.fromEntries(Object.entries(v.assignments).filter(([, templateId]) => templateId !== id)),
+    };
+    if (v.id === current?.id && v.effectiveFrom < today) {
+      hit.forEach((d) => removed.add(d));
+      await db.insert(scheduleVersions).values({ effectiveFrom: today, ...values });
+    } else if (v.effectiveFrom >= today || v.id === current?.id) {
+      hit.forEach((d) => removed.add(d));
+      await db.update(scheduleVersions).set(values).where(eq(scheduleVersions.id, v.id));
+    } else {
+      // An old version: only forget the id, the days it scheduled stay scheduled in the past.
+      await db.update(scheduleVersions).set({ assignments: values.assignments }).where(eq(scheduleVersions.id, v.id));
+    }
   }
-  const rows = await db.delete(workoutTemplates).where(eq(workoutTemplates.id, id)).returning({ id: workoutTemplates.id });
-  return rows.length > 0;
+  await db.delete(scheduleOverrides).where(and(eq(scheduleOverrides.templateId, id), gte(scheduleOverrides.date, today)));
+  await db.delete(workoutTemplates).where(eq(workoutTemplates.id, id));
+  return { removedFromPlan: [...removed].sort((a, b) => a - b).map((d) => DAY_NAMES[d]) };
 }
 
 const convertSet = (s: SetTarget, to: Unit): SetTarget =>

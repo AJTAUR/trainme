@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
+import { ctxFor } from "@/lib/home/routeCtx";
 import { RequestError, readJson, route } from "@/lib/http";
 import { MAX_TEMPLATE_BYTES, deleteTemplate, getTemplate, updateTemplate } from "@/lib/templates";
 import { isUuid } from "@/lib/uuid";
@@ -25,5 +26,9 @@ export const PUT = route(async (req: Request, ctx: Ctx) => {
   return orNotFound(await updateTemplate(getDb(), id, await readJson(req, MAX_TEMPLATE_BYTES)));
 });
 
-export const DELETE = route(async (_req: Request, ctx: Ctx) =>
-  orNotFound((await deleteTemplate(getDb(), await idFrom(ctx))) && { ok: true }));
+export const DELETE = route(async (req: Request, ctx: Ctx) => {
+  const id = await idFrom(ctx);
+  const { today } = await ctxFor(req);
+  const result = await deleteTemplate(getDb(), id, today);
+  return orNotFound(result && { ok: true, ...result });
+});

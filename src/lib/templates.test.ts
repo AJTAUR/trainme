@@ -3,13 +3,23 @@ import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createTestDb } from "@/db/testDb";
 import type { Db } from "@/db/client";
-import { exerciseBank, scheduleVersions, sessionExercises, sessionSets, sessions } from "@/db/schema";
+import { computeStreak } from "./streak";
+import { exerciseBank, scheduleOverrides, scheduleVersions, sessionExercises, sessionSets, sessions } from "@/db/schema";
 import {
   TemplateValidationError, convertTemplatesUnit, createTemplate, deleteTemplate, getTemplate,
   listTemplates, updateTemplate, type TemplateItem,
 } from "./templates";
 
+const TODAY = "2026-12-25";
 let db: Db;
+async function streakNow() {
+  const v = (await db.select().from(scheduleVersions)).map((x) => ({ effectiveFrom: x.effectiveFrom, weekdays: x.weekdays }));
+  const rows = await db.select().from(sessions);
+  return computeStreak({
+    today: TODAY, versions: v, overrides: [],
+    sessions: rows.map((r) => ({ id: r.id, startedAt: r.startedAt.toISOString(), timezone: r.timezone })),
+  });
+}
 const squat: TemplateItem = { exerciseId: "squat", trackingType: "weighted_reps", sets: 3, reps: 5, weight: 20, unit: "lb" };
 const plank: TemplateItem = { exerciseId: "plank", trackingType: "timed", sets: 2, durationSec: 60, unit: "lb" };
 const pushup: TemplateItem = { exerciseId: "pushup", trackingType: "bodyweight_reps", sets: 3, reps: 10, unit: "lb" };
@@ -56,11 +66,11 @@ describe("templates", () => {
 
   it("DELETE removes template and items", async () => {
     const t = await createTemplate(db, { name: "Day A", items: [squat, plank] });
-    expect(await deleteTemplate(db, t.id)).toBe(true);
+    expect(await deleteTemplate(db, t.id, TODAY)).toEqual({ removedFromPlan: [] });
     expect(await listTemplates(db)).toEqual([]);
     const { workoutTemplateItems } = await import("@/db/schema");
     expect(await db.select().from(workoutTemplateItems)).toEqual([]);
-    expect(await deleteTemplate(db, t.id)).toBe(false);
+    expect(await deleteTemplate(db, t.id, TODAY)).toBeNull();
   });
 
   it.each([
@@ -224,10 +234,52 @@ describe("sectioned templates", () => {
     expect(await convertTemplatesUnit(db, "kg")).toBe(0);
   });
 
-  it("deleting a template also removes it from the weekday plan", async () => {
-    const [a, b] = [await createTemplate(db, input), await createTemplate(db, { name: "B", items: [squat] })];
-    await db.insert(scheduleVersions).values({ effectiveFrom: "2026-12-01", weekdays: [0, 2], assignments: { 0: a.id, 2: b.id } });
-    await deleteTemplate(db, a.id);
-    expect((await db.select().from(scheduleVersions))[0]).toMatchObject({ weekdays: [0, 2], assignments: { 2: b.id } });
+  describe("deleting a workout that is in the plan", () => {
+    const setup = async () => {
+      const [a, b] = [await createTemplate(db, input), await createTemplate(db, { name: "B", items: [squat] })];
+      return { a, b };
+    };
+    const versions = () => db.select().from(scheduleVersions).orderBy(scheduleVersions.effectiveFrom);
+
+    it("starts a new version today: its days become rest days, the old version is untouched", async () => {
+      const { a, b } = await setup();
+      await db.insert(scheduleVersions).values({ effectiveFrom: "2026-12-01", weekdays: [0, 2], assignments: { 0: a.id, 2: b.id } });
+      expect(await deleteTemplate(db, a.id, TODAY)).toEqual({ removedFromPlan: ["Sun"] });
+      const [old, fresh] = await versions();
+      expect(old).toMatchObject({ weekdays: [0, 2], assignments: { 0: a.id, 2: b.id } });
+      expect(fresh).toMatchObject({ effectiveFrom: TODAY, weekdays: [2], assignments: { 2: b.id } });
+    });
+
+    it("edits in place when the version started today, and reports every weekday", async () => {
+      const { a } = await setup();
+      await db.insert(scheduleVersions).values({ effectiveFrom: TODAY, weekdays: [1, 3, 5], assignments: { 1: a.id, 5: a.id } });
+      expect(await deleteTemplate(db, a.id, TODAY)).toEqual({ removedFromPlan: ["Mon", "Fri"] });
+      expect(await versions()).toMatchObject([{ weekdays: [3], assignments: {} }]);
+    });
+
+    it("clears overrides from today on that point to it, keeps past ones and other workouts'", async () => {
+      const { a, b } = await setup();
+      await db.insert(scheduleOverrides).values([
+        { date: "2026-12-20", scheduled: true, templateId: a.id },
+        { date: "2026-12-26", scheduled: true, templateId: a.id },
+        { date: "2026-12-27", scheduled: true, templateId: b.id },
+      ]);
+      await deleteTemplate(db, a.id, TODAY);
+      const rows = await db.select().from(scheduleOverrides).orderBy(scheduleOverrides.date);
+      expect(rows.map((r) => [r.date, r.templateId])).toEqual([["2026-12-20", null], ["2026-12-27", b.id]]);
+    });
+
+    it("leaves sessions and the streak as they were", async () => {
+      const { a } = await setup();
+      await db.insert(scheduleVersions).values({ effectiveFrom: "2026-12-01", weekdays: [0, 2], assignments: { 0: a.id } });
+      await db.insert(sessions).values({ id: crypto.randomUUID(), status: "completed", startedAt: new Date("2026-12-13T12:00:00Z"), timezone: "UTC" });
+      const before = await streakNow();
+      expect(before.total).toBe(1);
+      await deleteTemplate(db, a.id, TODAY);
+      expect(await db.select().from(sessions)).toHaveLength(1);
+      const after = await streakNow();
+      expect(after.longest).toBe(before.longest);
+      expect(after.total).toBe(before.total);
+    });
   });
 });

@@ -46,7 +46,9 @@ describe("templates routes", () => {
     const { id } = await (await POST(json({ name: "Day A", items: [item] }))).json();
     const put = await PUT(json({ name: "B", items: [] }), { params: Promise.resolve({ id }) });
     expect(put.status).toBe(200);
-    expect((await DELETE(json({}), { params: Promise.resolve({ id }) })).status).toBe(200);
+    const del = await DELETE(json({}), { params: Promise.resolve({ id }) });
+    expect(del.status).toBe(200);
+    expect(await del.json()).toEqual({ ok: true, removedFromPlan: [] });
     expect((await DELETE(json({}), { params: Promise.resolve({ id }) })).status).toBe(404);
     expect((await PUT(json({ name: "B", items: [] }), { params: Promise.resolve({ id: "nope" }) })).status).toBe(400);
     const missing = "00000000-0000-4000-8000-000000000000";
