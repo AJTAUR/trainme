@@ -131,6 +131,21 @@ describe("SetupScreen", () => {
     expect(calls.some((c) => c.url === "/api/setup/owner")).toBe(false);
   });
 
+  it.each([
+    ["5 emoji", "\u{1F600}\u{1F601}\u{1F602}\u{1F603}\u{1F604}", /at least 10/i],
+    ["73 bytes", "ab".repeat(36) + "c", /at most 72 bytes/i],
+  ])("%s are refused before sending", async (_n, pw, message) => {
+    state = { ...state, migrated: true, exercises: 873 };
+    render(<SetupScreen />);
+    await enterToken();
+    await waitFor(() => expect(screen.getByRole("button", { name: /create my login/i })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: pw } });
+    fireEvent.change(screen.getByLabelText(/confirm password/i), { target: { value: pw } });
+    fireEvent.click(screen.getByRole("button", { name: /create my login/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(calls.some((c) => c.url === "/api/setup/owner")).toBe(false);
+  });
+
   it("resumes after a reload: completed steps show as done", async () => {
     state = { ...state, migrated: true, exercises: 873 };
     render(<SetupScreen />);

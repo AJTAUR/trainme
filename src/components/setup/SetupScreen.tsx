@@ -1,5 +1,6 @@
 "use client";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { PASSWORD_MIN as MIN_PASSWORD, newPasswordProblem } from "@/lib/account/passwordRules";
 import { DB_NOT_CONFIGURED, SIGN_IN_NOT_CONFIGURED } from "@/lib/setup/messages";
 
 type Status = {
@@ -14,8 +15,6 @@ type Status = {
   target: { host: string };
 };
 
-const MIN_PASSWORD = 10;
-const MAX_PASSWORD = 200;
 const NETWORK_ERROR = "Could not reach TrainMe. Check your signal and try again.";
 
 /**
@@ -92,8 +91,8 @@ export function SetupScreen() {
 
   const onOwner = (e: FormEvent) => {
     e.preventDefault();
-    if (password.length < MIN_PASSWORD) { setError(`The password must be at least ${MIN_PASSWORD} characters.`); return; }
-    if (password.length > MAX_PASSWORD) { setError(`The password must be at most ${MAX_PASSWORD} characters.`); return; }
+    const tooWeak = newPasswordProblem(password);
+    if (tooWeak) { setError(tooWeak); return; }
     if (password !== confirm) { setError("The two passwords do not match."); return; }
     void run("owner", async () => {
       const r = await call("/api/setup/owner", "POST", { email, password });

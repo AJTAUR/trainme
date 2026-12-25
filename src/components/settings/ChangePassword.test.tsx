@@ -27,6 +27,8 @@ describe("ChangePassword", () => {
   it.each([
     ["a mismatch", NEW, `${NEW}x`, /do not match/],
     ["a short password", "short-9ch", "short-9ch", /at least 10 characters/],
+    ["5 emoji (too few characters)", "\u{1F600}\u{1F601}\u{1F602}\u{1F603}\u{1F604}", "\u{1F600}\u{1F601}\u{1F602}\u{1F603}\u{1F604}", /at least 10 characters/],
+    ["73 bytes", "ab".repeat(36) + "c", "ab".repeat(36) + "c", /at most 72 bytes/],
   ])("%s is caught before any request", async (_n, b, c, message) => {
     render(<ChangePassword />);
     submit(OLD, b, c);

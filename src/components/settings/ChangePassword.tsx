@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { PASSWORD_MIN as MIN, newPasswordProblem } from "@/lib/account/passwordRules";
 
-const MIN = 10;
 const FAILED = "Could not change the password. Try again in a minute.";
 const input = "min-h-11 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 text-base";
 
@@ -35,7 +35,8 @@ export function ChangePassword() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setDone(false);
-    if (next.length < MIN) { setError(`Use at least ${MIN} characters for the new password.`); return; }
+    const tooWeak = newPasswordProblem(next);
+    if (tooWeak) { setError(tooWeak); return; }
     if (next !== confirm) { setError("The two new passwords do not match."); return; }
     setError("");
     setBusy(true);

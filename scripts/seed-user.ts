@@ -3,9 +3,8 @@ import { Writable } from "node:stream";
 import { closeDb, getDb } from "../src/db/client";
 import { setOwnerPassword } from "../src/lib/ownerAccount";
 import { hashPassword } from "../src/lib/auth";
+import { newPasswordProblem } from "../src/lib/account/passwordRules";
 import { requireDbTarget } from "./dbTarget";
-
-const MIN_LEN = 10;
 
 /** Reads a line from the terminal without echoing it. */
 function promptHidden(question: string): Promise<string> {
@@ -25,8 +24,9 @@ async function main() {
   if (!process.stdin.isTTY) throw new Error("Run this in an interactive terminal (password is prompted, never read from args/env).");
   const email = (process.env.OWNER_EMAIL || "ajinkyadhopaokar@gmail.com").trim().toLowerCase();
   console.log(`Setting password for owner: ${email}`);
-  const pw = await promptHidden("New password (min 10 chars): ");
-  if (pw.length < MIN_LEN) throw new Error(`Password must be at least ${MIN_LEN} characters.`);
+  const pw = await promptHidden("New password (at least 10 characters, at most 72 bytes): ");
+  const problem = newPasswordProblem(pw);
+  if (problem) throw new Error(problem);
   const again = await promptHidden("Confirm password: ");
   if (pw !== again) throw new Error("Passwords do not match.");
 
