@@ -9,6 +9,7 @@ import { changePassword } from "./changePassword";
 
 const OLD = "fake-old-password-1";
 const NEW = "fake-new-password-2";
+const TOO_LONG = "Use a shorter password (at most 72 bytes; emoji and accented letters count as more).";
 const T0 = new Date("2026-12-25T10:00:00Z");
 let db: Db;
 let userId: string;
@@ -52,7 +53,9 @@ describe("changePassword", () => {
     ["too short", "short-9ch", "Use at least 10 characters."],
     ["not a string", 1234567890123, "Use at least 10 characters."],
     ["missing", undefined, "Use at least 10 characters."],
-    ["too long", "ab".repeat(101), "Use at most 200 characters."],
+    ["73 bytes", "ab".repeat(36) + "c", TOO_LONG],
+    ["multibyte over 72 bytes", "\u00e9\u00e8".repeat(19), TOO_LONG],
+    ["5 emoji (too few code points)", "\u{1F600}\u{1F601}\u{1F602}\u{1F603}\u{1F604}", "Use at least 10 characters."],
     ["one repeated character", "a".repeat(12), "Do not use one repeated character."],
     ["one repeated emoji", "\u{1F600}".repeat(12), "Do not use one repeated character."],
     ["the email name", "Example.Owner", "Do not use your email name as the password."],
@@ -63,10 +66,20 @@ describe("changePassword", () => {
     expect(await db.select().from(loginAttempts)).toEqual([]);
   });
 
-  it("refuses a new password that differs only after bcrypt's 72 bytes (the old one would still work)", async () => {
+  it("accepts exactly 72 bytes as the new password", async () => {
+    expect(await change(OLD, "ab".repeat(36))).toEqual({ status: 200, body: { ok: true } });
+  });
+
+  it("never caps the CURRENT password: an existing 100-character password still works as current", async () => {
+    const legacy = "fake-legacy-".repeat(9);
+    await db.update(users).set({ passwordHash: await hashPassword(legacy) }).where(eq(users.id, userId));
+    expect(await change(legacy, NEW)).toEqual({ status: 200, body: { ok: true } });
+  });
+
+  it("refuses a new password that is just the first 72 bytes of a longer current one (bcrypt would treat it as the same)", async () => {
     const long = "fake-long-".repeat(8);
     await db.update(users).set({ passwordHash: await hashPassword(long) }).where(eq(users.id, userId));
-    expect(await change(long, `${long}-changed`)).toMatchObject({ status: 400, body: { error: expect.stringMatching(/different password/) } });
+    expect(await change(long, long.slice(0, 72))).toMatchObject({ status: 400, body: { error: expect.stringMatching(/different password/) } });
   });
 
   it.each([[null], ["text"], [{ newPassword: NEW }], [{ currentPassword: "", newPassword: NEW }], [{ currentPassword: 5, newPassword: NEW }]])(

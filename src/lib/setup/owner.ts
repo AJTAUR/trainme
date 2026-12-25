@@ -1,10 +1,9 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
+import { newPasswordProblem } from "@/lib/account/passwordRules";
 import { hashPassword } from "@/lib/auth";
 import { rowsOf } from "./status";
 
-export const OWNER_PASSWORD_MIN = 10;
-export const OWNER_PASSWORD_MAX = 200;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export type OwnerResult =
@@ -16,11 +15,9 @@ export function validateOwnerInput(input: unknown): { email: string; password: s
   const { email, password } = (input && typeof input === "object" ? input : {}) as { email?: unknown; password?: unknown };
   const e = typeof email === "string" ? email.trim().toLowerCase() : "";
   if (!e || e.length > 254 || !EMAIL_RE.test(e)) return { error: "Enter a valid email address." };
-  if (typeof password !== "string" || password.length < OWNER_PASSWORD_MIN) {
-    return { error: `The password must be at least ${OWNER_PASSWORD_MIN} characters.` };
-  }
-  if (password.length > OWNER_PASSWORD_MAX) return { error: `The password must be at most ${OWNER_PASSWORD_MAX} characters.` };
-  return { email: e, password };
+  const problem = newPasswordProblem(password);
+  if (problem) return { error: problem };
+  return { email: e, password: password as string };
 }
 
 export const ALREADY_COMPLETE = "Setup is already complete: a login already exists. Use the normal sign-in page.";

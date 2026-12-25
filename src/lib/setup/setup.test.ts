@@ -408,7 +408,9 @@ describe("setup with the right token", () => {
 
   it.each([
     [{ email: "owner@example.com", password: "short" }, /10/],
-    [{ email: "owner@example.com", password: "x".repeat(201) }, /200/],
+    [{ email: "owner@example.com", password: "ab".repeat(36) + "c" }, /at most 72 bytes/],
+    [{ email: "owner@example.com", password: "\u00e9\u00e8".repeat(19) }, /at most 72 bytes/],
+    [{ email: "owner@example.com", password: "\u{1F600}\u{1F601}\u{1F602}\u{1F603}\u{1F604}" }, /at least 10/],
     [{ email: "not-an-email", password: PASSWORD }, /email/i],
     [{ email: "a@b", password: PASSWORD }, /email/i],
     [{ password: PASSWORD }, /email/i],
@@ -423,6 +425,12 @@ describe("setup with the right token", () => {
     if (pw) expect(text).not.toContain(pw);
     const [{ n }] = await db.select({ n: count() }).from(users);
     expect(n).toBe(0);
+  });
+
+  it("a password of exactly 72 bytes is accepted", async () => {
+    await h.handlers.migrate(req("POST", TOKEN));
+    const r = await h.handlers.owner(req("POST", TOKEN, { email: "owner@example.com", password: "ab".repeat(36) }));
+    expect(r.status).toBe(201);
   });
 
   it("a malformed JSON body is a 400", async () => {

@@ -1,25 +1,14 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { users } from "@/db/schema";
+import { newPasswordProblem } from "./passwordRules";
 import { checkLoginAllowed, hashPassword, recordFailedLogin, verifyPassword } from "@/lib/auth";
-
-export const NEW_PASSWORD_MIN = 10;
-export const NEW_PASSWORD_MAX = 200;
 
 export type ChangePasswordResult =
   | { status: 200; body: { ok: true } }
   | { status: 400 | 401 | 429; body: { error: string } };
 
 const refuse = (status: 400 | 401 | 429, error: string): ChangePasswordResult => ({ status, body: { error } });
-
-/** What is wrong with the new password on its own, or null. */
-function newPasswordProblem(password: unknown, email: string): string | null {
-  if (typeof password !== "string" || password.length < NEW_PASSWORD_MIN) return `Use at least ${NEW_PASSWORD_MIN} characters.`;
-  if (password.length > NEW_PASSWORD_MAX) return `Use at most ${NEW_PASSWORD_MAX} characters.`;
-  if (new Set(password).size === 1) return "Do not use one repeated character.";
-  if (password.toLowerCase() === email.split("@")[0].toLowerCase()) return "Do not use your email name as the password.";
-  return null;
-}
 
 /**
  * Changes the password of the signed-in user (userId comes from the session cookie, never from the
@@ -43,7 +32,7 @@ export async function changePassword(db: Db, userId: string, input: unknown, now
     return refuse(401, "Your current password is wrong.");
   }
 
-  const problem = newPasswordProblem(newPassword, user.email);
+  const problem = newPasswordProblem(newPassword, { strict: true, email: user.email });
   if (problem) return refuse(400, problem);
   // Compared through the hash: bcrypt reads only 72 bytes, so a change after that is no change.
   if (await verifyPassword(newPassword as string, user.passwordHash)) return refuse(400, "Choose a different password from your current one.");
