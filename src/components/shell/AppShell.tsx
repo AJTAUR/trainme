@@ -1,0 +1,28 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
+import { chromeFor } from "./chrome";
+import TabBar from "./TabBar";
+
+/**
+ * The fixed, non-scrolling app container. Tab screens get one scrolling page body plus the
+ * floating tab bar; frame routes (see chrome.ts) render a ScreenFrame that fills the container.
+ */
+export default function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const { tabBar } = chromeFor(pathname);
+  return (
+    <div className="app" data-chrome={tabBar ? "tabs" : "frame"}>
+      {tabBar ? (
+        <>
+          <div className="status-scrim" aria-hidden="true" />
+          <main className="page-body has-tabbar" id="main">{children}</main>
+          <TabBar />
+        </>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+      )}
+    </div>
+  );
+}
