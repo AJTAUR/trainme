@@ -5,6 +5,7 @@ import {
   type SetTarget, type TemplateKind, type TrackingType,
 } from "@/db/schema";
 import { RequestError } from "./http";
+import { TEMPLATE_LIMITS } from "./templateLimits";
 import { convertWeight, type Unit } from "./units";
 import {
   DEFAULT_SECTION, MAX_REPEATS, deriveEquipment, estimateMinutes, normalizeTemplate, setTargetsOf,
@@ -52,9 +53,7 @@ export class TemplateValidationError extends RequestError {}
 
 export const MAX_TEMPLATE_BYTES = 256 * 1024;
 
-export const TEMPLATE_LIMITS = {
-  name: 100, sections: 30, items: 100, setsPerItem: 20, totalSets: 1000, sectionName: 60, note: 500, notes: 2000, minutes: 600,
-} as const;
+export { TEMPLATE_LIMITS };
 export const TEMPLATE_KINDS: readonly TemplateKind[] = ["main", "extra", "backup"];
 const TRACKING: TrackingType[] = ["weighted_reps", "bodyweight_reps", "timed", "distance", "assisted"];
 const fail = (msg: string): never => { throw new TemplateValidationError(msg); };
