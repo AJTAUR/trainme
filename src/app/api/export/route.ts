@@ -1,10 +1,11 @@
 import { getDb } from "@/db/client";
 import { buildExport } from "@/lib/export";
+import { route } from "@/lib/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export const GET = route(async () => {
   const data = await buildExport(getDb(), new Date());
   return new Response(JSON.stringify(data, null, 2), {
     headers: {
@@ -13,4 +14,4 @@ export async function GET() {
       "cache-control": "no-store",
     },
   });
-}
+});

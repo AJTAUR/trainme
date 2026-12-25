@@ -18,15 +18,19 @@ beforeEach(async () => {
   process.env.SESSION_SECRET = SECRET;
   db = await createTestDb();
   const [u] = await db.insert(users).values({ email: "o@x.com", passwordHash: "$2a$10$HASHHASHHASH" }).returning();
-  await db.insert(settings).values({ userId: u.id, timezone: "UTC", units: "kg" });
+  await db.insert(settings).values({ userId: u.id, timezone: "UTC", units: "kg", goal: "Bend more" });
   await db.insert(exerciseBank).values({ id: "squat", name: "Squat" });
-  await createTemplate(db, { name: "A", items: [{ exerciseId: "squat", trackingType: "weighted_reps", sets: 3, reps: 5, weight: 60, unit: "kg" }] });
-  await db.insert(scheduleVersions).values({ effectiveFrom: "2026-12-01", weekdays: [1, 3] });
-  await db.insert(scheduleOverrides).values({ date: "2026-12-20", scheduled: true });
+  const t = await createTemplate(db, { 
+    name: "A", kind: "backup", durationMins: 25, notes: "Short", sections: [{ name: "Test Block", repeats: 2, items: [
+      { exerciseId: "squat", trackingType: "weighted_reps", sets: [{ reps: 5, weight: 60, unit: "kg" }, { reps: 3, weight: 70, unit: "kg" }], note: "Deep" },
+    ] }],
+  });
+  await db.insert(scheduleVersions).values({ effectiveFrom: "2026-12-01", weekdays: [1, 3], assignments: { 1: t.id } });
+  await db.insert(scheduleOverrides).values({ date: "2026-12-20", scheduled: true, templateId: t.id });
   await db.insert(sessions).values({ id: S1, status: "completed", startedAt: new Date("2026-12-07T10:00:00Z"), timezone: "UTC" });
   await db.insert(sessionExercises).values({
     id: E1, sessionId: S1, position: 0, trackingType: "weighted_reps",
-    snapshot: { name: "Squat", muscles: ["quadriceps"], media: [], exerciseId: "squat" },
+    snapshot: { name: "Squat", muscles: ["quadriceps"], media: [], exerciseId: "squat", section: "Test Block", sectionRepeats: 2, note: "Deep" },
   });
   await db.insert(sessionSets).values([
     { id: "33333333-3333-4333-8333-333333333333", sessionExerciseId: E1, setNumber: 1, actualReps: 5, actualWeight: 135, unit: "lb", completedAt: new Date() },
@@ -50,8 +54,19 @@ describe("buildExport", () => {
     expect(ex.sets.map((s) => [s.actualWeight, s.unit])).toEqual([[135, "lb"], [60, "kg"]]);
     expect(out.scheduleVersions).toEqual([expect.objectContaining({ effectiveFrom: "2026-12-01", weekdays: [1, 3] })]);
     expect(out.scheduleOverrides).toEqual([expect.objectContaining({ date: "2026-12-20", scheduled: true })]);
-    expect(out.settings).toEqual({ units: "kg", timezone: "UTC", restDefaultSec: 60, autoRest: false });
+    expect(out.settings).toEqual({ units: "kg", timezone: "UTC", restDefaultSec: 60, autoRest: false, goal: "Bend more" });
     expect(out.streak).toHaveProperty("current");
+  });
+
+  it("includes the sectioned shape, the weekday plan and where each logged exercise sat", async () => {
+    const out = await buildExport(db, new Date("2026-12-09T12:00:00Z"));
+    const [t] = out.templates;
+    expect(t).toMatchObject({ kind: "backup", durationMins: 25, notes: "Short", sections: [{ name: "Test Block", repeats: 2, items: [
+      { exerciseId: "squat", note: "Deep", sets: [{ reps: 5, weight: 60, unit: "kg" }, { reps: 3, weight: 70, unit: "kg" }] },
+    ] }] });
+    expect(out.scheduleVersions[0].assignments).toEqual({ 1: t.id });
+    expect(out.scheduleOverrides[0].templateId).toBe(t.id);
+    expect(out.sessions[0].exercises[0].snapshot).toMatchObject({ section: "Test Block", sectionRepeats: 2, note: "Deep" });
   });
 
   it("never contains password hashes, secrets, login attempts or push subscription keys", async () => {

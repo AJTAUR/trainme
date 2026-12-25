@@ -23,7 +23,7 @@ beforeEach(async () => {
 describe("/api/settings", () => {
   it("GET returns defaults when no row exists (and uses the device tz fallback once)", async () => {
     const s = await (await GET(get())).json();
-    expect(s).toEqual({ units: "lb", timezone: "UTC", restDefaultSec: 60, autoRest: false, ownerEmail: "o@x.com" });
+    expect(s).toEqual({ units: "lb", timezone: "UTC", restDefaultSec: 60, autoRest: false, goal: null, ownerEmail: "o@x.com" });
     const s2 = await (await GET(get("?tz=America/Chicago"))).json();
     expect(s2.timezone).toBe("America/Chicago");
     // now persisted: a later device zone no longer wins
@@ -40,14 +40,23 @@ describe("/api/settings", () => {
     const res = await PUT(put({ timezone: "Europe/Paris", restDefaultSec: 90, autoRest: true }));
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.settings).toEqual({ units: "lb", timezone: "Europe/Paris", restDefaultSec: 90, autoRest: true });
+    expect(body.settings).toEqual({ units: "lb", timezone: "Europe/Paris", restDefaultSec: 90, autoRest: true, goal: null });
     expect(body.convertedTemplates).toBe(0);
     expect(await db.select().from(settings)).toHaveLength(1);
   });
 
+  it("saves the goal trimmed; blank or null clears it", async () => {
+    const goal = async (v: unknown) => (await (await PUT(put({ goal: v }))).json()).settings.goal;
+    expect(await goal("  Touch my toes ")).toBe("Touch my toes");
+    expect((await (await GET(get())).json()).goal).toBe("Touch my toes");
+    expect(await goal("  ")).toBeNull();
+    await goal("Again");
+    expect(await goal(null)).toBeNull();
+  });
+
   it("rejects invalid units, timezone, rest and autoRest with 400", async () => {
     for (const bad of [{ units: "stone" }, { timezone: "Mars/Base" }, { timezone: "" }, { restDefaultSec: 9 }, { restDefaultSec: 601 },
-      { restDefaultSec: 30.5 }, { restDefaultSec: "60" }, { autoRest: "yes" }, {}]) {
+      { restDefaultSec: 30.5 }, { restDefaultSec: "60" }, { autoRest: "yes" }, { goal: 5 }, { goal: "x".repeat(201) }, {}]) {
       expect((await PUT(put(bad))).status, JSON.stringify(bad)).toBe(400);
     }
     expect((await PUT(new Request("http://x/api/settings", { method: "PUT", body: "not json" }))).status).toBe(400);

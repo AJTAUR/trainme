@@ -1,6 +1,7 @@
 import type { Db } from "@/db/client";
 import { settings, users } from "@/db/schema";
 import { localDate } from "@/lib/schedule";
+import { isOutdatedSchema } from "@/lib/setup/errors";
 
 export type OwnerContext = { timezone: string; today: string };
 
@@ -21,12 +22,18 @@ export function isValidTimezone(tz: unknown): tz is string {
  * later requests no longer depend on the client. Otherwise UTC.
  */
 export async function getOwnerContext(db: Db, clientTz?: string | null, now: Date = new Date()): Promise<OwnerContext> {
-  const [row] = await db.select().from(settings).limit(1);
+  const [row] = await db.select({ timezone: settings.timezone }).from(settings).limit(1);
   let timezone = row?.timezone ?? "UTC";
   if (!row && isValidTimezone(clientTz)) {
     timezone = clientTz;
     const [owner] = await db.select({ id: users.id }).from(users).limit(1);
-    if (owner) await db.insert(settings).values({ userId: owner.id, timezone }).onConflictDoNothing();
+    if (owner) {
+      try {
+        await db.insert(settings).values({ userId: owner.id, timezone }).onConflictDoNothing();
+      } catch (e) {
+        if (!isOutdatedSchema(e)) throw e; // stored on a later request, once the database is updated
+      }
+    }
   }
   return { timezone, today: localDate(now.toISOString(), timezone) };
 }

@@ -2,21 +2,42 @@ import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { settings, users } from "@/db/schema";
 import { getOwnerContext, isValidTimezone } from "@/lib/home/ownerContext";
+import { RequestError } from "@/lib/http";
+import { isOutdatedSchema } from "@/lib/setup/errors";
 import { convertTemplatesUnit } from "@/lib/templates";
 import type { Unit } from "@/lib/units";
 
-export type Settings = { units: Unit; timezone: string; restDefaultSec: number; autoRest: boolean };
-export class SettingsError extends Error {}
+export type Settings = { units: Unit; timezone: string; restDefaultSec: number; autoRest: boolean; goal: string | null };
+export class SettingsError extends RequestError {}
 
-const pick = (r: { units: Unit; timezone: string; restDefaultSec: number; autoRest: boolean }): Settings => ({
-  units: r.units, timezone: r.timezone, restDefaultSec: r.restDefaultSec, autoRest: r.autoRest,
-});
+export const MAX_GOAL = 200;
+
+const BASE_COLUMNS = {
+  units: settings.units, timezone: settings.timezone, restDefaultSec: settings.restDefaultSec, autoRest: settings.autoRest,
+};
+
+/** The stored row; without its goal while the database has not been updated to have one. */
+async function readRow(db: Db): Promise<Settings | undefined> {
+  try {
+    return (await db.select({ ...BASE_COLUMNS, goal: settings.goal }).from(settings).limit(1))[0];
+  } catch (e) {
+    if (!isOutdatedSchema(e)) throw e;
+    const [row] = await db.select(BASE_COLUMNS).from(settings).limit(1);
+    return row && { ...row, goal: null };
+  }
+}
 
 /** Stored settings, or defaults (timezone decided by getOwnerContext, the single source of truth). */
 export async function getSettings(db: Db, clientTz?: string | null): Promise<Settings> {
   const ctx = await getOwnerContext(db, clientTz);
-  const [row] = await db.select().from(settings).limit(1);
-  return row ? pick(row) : { units: "lb", timezone: ctx.timezone, restDefaultSec: 60, autoRest: false };
+  return (await readRow(db)) ?? { units: "lb", timezone: ctx.timezone, restDefaultSec: 60, autoRest: false, goal: null };
+}
+
+/** Trimmed goal text; null, blank or absent means none. */
+export function parseGoal(v: unknown): string | null {
+  if (v == null) return null;
+  if (typeof v !== "string" || v.trim().length > MAX_GOAL) throw new SettingsError(`goal must be text of at most ${MAX_GOAL} characters`);
+  return v.trim() || null;
 }
 
 /** The one login's email, or null before setup. Only for authenticated routes (it is a hint for password managers). */
@@ -46,6 +67,7 @@ export function parseSettingsPatch(body: unknown): Partial<Settings> {
     if (typeof b.autoRest !== "boolean") throw new SettingsError("autoRest must be true or false");
     patch.autoRest = b.autoRest;
   }
+  if ("goal" in b) patch.goal = parseGoal(b.goal);
   if (Object.keys(patch).length === 0) throw new SettingsError("Nothing to update");
   return patch;
 }
@@ -55,7 +77,7 @@ export async function updateSettings(db: Db, patch: Partial<Settings>): Promise<
   const current = await getSettings(db);
   const [owner] = await db.select({ id: users.id }).from(users).limit(1);
   if (!owner) throw new SettingsError("No owner account");
-  await db.insert(settings).values({ userId: owner.id, ...current }).onConflictDoNothing();
+  if (!(await readRow(db))) await db.insert(settings).values({ userId: owner.id, ...current }).onConflictDoNothing();
 
   let convertedTemplates = 0;
   // Convert first: if it fails midway the stored unit is unchanged and a retry finishes the rest.

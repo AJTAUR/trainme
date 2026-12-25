@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isScheduled, localDate, validateScheduleChange, type ScheduleVersion } from "./schedule";
+import { isScheduled, localDate, plannedOn, validateScheduleChange, type ScheduleVersion } from "./schedule";
 
 const versions: ScheduleVersion[] = [
   { effectiveFrom: "2026-12-01", weekdays: [0, 2, 4] },
@@ -52,5 +52,28 @@ describe("validateScheduleChange", () => {
   it("allows today and future", () => {
     expect(validateScheduleChange({ date: "2026-12-09" }, "2026-12-09").ok).toBe(true);
     expect(validateScheduleChange({ date: "2026-12-20" }, "2026-12-09").ok).toBe(true);
+  });
+});
+
+describe("plannedOn", () => {
+  const v = (effectiveFrom: string, weekdays: number[], assignments?: Record<string, string>) => ({ effectiveFrom, weekdays, assignments });
+  // 2026-12-13 is a Sunday
+  it("a weekday's assignment, from the version in force on that date", () => {
+    const versions = [v("2026-11-01", [0], { 0: "old" }), v("2026-12-10", [0, 1], { 0: "new" })];
+    expect(plannedOn("2026-12-06", versions, [])).toEqual({ scheduled: true, templateId: "old" });
+    expect(plannedOn("2026-12-13", versions, [])).toEqual({ scheduled: true, templateId: "new" });
+    expect(plannedOn("2026-12-14", versions, [])).toEqual({ scheduled: true, templateId: null });
+    expect(plannedOn("2026-12-15", versions, [])).toEqual({ scheduled: false, templateId: null });
+  });
+  it("overrides win: cancelled, with their own workout, or falling back to the weekday's", () => {
+    const versions = [v("2026-12-01", [0], { 0: "sun" })];
+    const on = (o: { scheduled: boolean; templateId?: string }) => plannedOn("2026-12-13", versions, [{ date: "2026-12-13", ...o }]);
+    expect(on({ scheduled: false, templateId: "x" })).toEqual({ scheduled: false, templateId: null });
+    expect(on({ scheduled: true, templateId: "x" })).toEqual({ scheduled: true, templateId: "x" });
+    expect(on({ scheduled: true })).toEqual({ scheduled: true, templateId: "sun" });
+  });
+  it("data without assignments is weekday-only, as before", () => {
+    expect(plannedOn("2026-12-13", [v("2026-12-01", [0])], [])).toEqual({ scheduled: true, templateId: null });
+    expect(plannedOn("2026-12-13", [], [])).toEqual({ scheduled: false, templateId: null });
   });
 });

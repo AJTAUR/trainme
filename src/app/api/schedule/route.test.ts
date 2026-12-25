@@ -2,12 +2,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/db/testDb";
 import type { Db } from "@/db/client";
-import { settings, users } from "@/db/schema";
+import { settings, users, workoutTemplates } from "@/db/schema";
 
 let db: Db;
 vi.mock("@/db/client", () => ({ getDb: () => db }));
 
-import { GET, POST } from "./route";
+import { GET, POST, PUT } from "./route";
 import { DELETE } from "./override/route";
 
 const post = (body: unknown, qs = "") =>
@@ -65,5 +65,16 @@ describe("/api/schedule", () => {
     expect(ok.status).toBe(200);
     const o = (await ok.json()).overrides;
     expect(o).toEqual(expect.arrayContaining([{ date: today(), scheduled: false }, { date: addDay(1), scheduled: true }]));
+  });
+
+  it("PUT assigns workouts to weekdays (Sunday = Test Upper)", async () => {
+    const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    await db.insert(workoutTemplates).values({ id, name: "Test Upper" });
+    const res = await PUT(post({ assignments: { 0: id } }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ assignments: { 0: id }, versions: [{ effectiveFrom: today(), weekdays: [0], assignments: { 0: id } }] });
+    expect((await PUT(post({ assignments: { 9: id } }))).status).toBe(400);
+    expect((await PUT(post({ weekdays: [1] }))).status).toBe(400);
+    expect((await PUT(post("nope"))).status).toBe(400);
   });
 });

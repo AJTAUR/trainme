@@ -113,3 +113,16 @@ describe("computeStreak", () => {
     expect(r.total).toBe(0);
   });
 });
+
+it("which workout a day has never changes the streak: only whether the day is scheduled", () => {
+  const sessions = [day("2026-12-01"), day("2026-12-05"), day("2026-12-08")];
+  const overrides = [{ date: "2026-12-03", scheduled: false }, { date: "2026-12-05", scheduled: true }];
+  const base = { today: "2026-12-09", sessions };
+  const before = computeStreak({ ...base, versions: v1, overrides });
+  expect(before).toEqual({ current: 1, longest: 2, total: 3, daysSinceLastMiss: 3, bonus: 0 });
+  expect(computeStreak({
+    ...base,
+    versions: v1.map((v) => ({ ...v, assignments: { 0: "a", 2: "b", 4: "a" } })),
+    overrides: overrides.map((o) => ({ ...o, templateId: "a" })),
+  })).toEqual(before);
+});

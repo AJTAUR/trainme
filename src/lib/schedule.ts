@@ -1,5 +1,6 @@
-export type ScheduleVersion = { effectiveFrom: string; weekdays: number[] };
-export type Override = { date: string; scheduled: boolean };
+/** `assignments`: weekday ("0" = Sunday) -> template id; days without one are "any workout". */
+export type ScheduleVersion = { effectiveFrom: string; weekdays: number[]; assignments?: Record<string, string> };
+export type Override = { date: string; scheduled: boolean; templateId?: string };
 export type CompletedSession = { id: string; startedAt: string; timezone: string };
 
 /** Parse YYYY-MM-DD into a UTC day number (days since epoch). No local-time math. */
@@ -25,14 +26,28 @@ export function weekdayOf(date: string): number {
   return new Date(dayNumber(date) * 86_400_000).getUTCDay();
 }
 
-export function isScheduled(date: string, versions: ScheduleVersion[], overrides: Override[]): boolean {
-  const override = overrides.find((o) => o.date === date);
-  if (override) return override.scheduled;
-  let active: ScheduleVersion | undefined;
+/** The version in force on a date: the latest one that started on or before it. */
+export function versionOn<V extends ScheduleVersion>(date: string, versions: V[]): V | undefined {
+  let active: V | undefined;
   for (const v of versions) {
     if (v.effectiveFrom <= date && (!active || v.effectiveFrom > active.effectiveFrom)) active = v;
   }
-  return active ? active.weekdays.includes(weekdayOf(date)) : false;
+  return active;
+}
+
+export function isScheduled(date: string, versions: ScheduleVersion[], overrides: Override[]): boolean {
+  const override = overrides.find((o) => o.date === date);
+  if (override) return override.scheduled;
+  return versionOn(date, versions)?.weekdays.includes(weekdayOf(date)) ?? false;
+}
+
+/** Whether a date is a workout day and which template it has (null: none in particular). */
+export function plannedOn(
+  date: string, versions: ScheduleVersion[], overrides: Override[],
+): { scheduled: boolean; templateId: string | null } {
+  if (!isScheduled(date, versions, overrides)) return { scheduled: false, templateId: null };
+  const own = overrides.find((o) => o.date === date)?.templateId;
+  return { scheduled: true, templateId: own ?? versionOn(date, versions)?.assignments?.[weekdayOf(date)] ?? null };
 }
 
 /** Local calendar date (YYYY-MM-DD) of an instant in an IANA timezone. */

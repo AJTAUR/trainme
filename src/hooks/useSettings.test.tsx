@@ -22,7 +22,7 @@ describe("useSettings", () => {
     const { result } = renderHook(() => useSettings());
     await waitFor(() => expect(result.current.ownerEmail).toBe("o@example.com"));
     expect(result.current.settings).not.toHaveProperty("ownerEmail");
-    act(() => result.current.setSettings({ units: "lb", timezone: "UTC", restDefaultSec: 60, autoRest: false }));
+    act(() => result.current.setSettings({ units: "lb", timezone: "UTC", restDefaultSec: 60, autoRest: false, goal: null }));
     expect(result.current.ownerEmail).toBe("o@example.com");
   });
 

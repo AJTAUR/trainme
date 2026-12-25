@@ -1,20 +1,32 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
 import { ctxFor } from "@/lib/home/routeCtx";
-import { PartialMoveError, ScheduleError, getSchedule, moveWorkout, setOverride, setWeekdays } from "@/lib/home/scheduleApi";
+import { PartialMoveError, ScheduleError, getSchedule, moveWorkout, setAssignments, setOverride, setWeekdays } from "@/lib/home/scheduleApi";
+import { readJson, route } from "@/lib/http";
 
 export const runtime = "nodejs";
 
-export async function GET(req: Request) {
-  return NextResponse.json(await getSchedule(getDb(), await ctxFor(req)));
-}
+const MAX_BYTES = 16 * 1024;
 
-/** Body: { weekdays?: number[]; override?: { date, scheduled } }. "Today" comes from the server. */
-export async function POST(req: Request) {
-  let body: { weekdays?: unknown; override?: { date: unknown; scheduled: unknown }; move?: { from: unknown; to: unknown } } | null;
-  try { body = await req.json(); } catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
+export const GET = route(async (req: Request) => NextResponse.json(await getSchedule(getDb(), await ctxFor(req))));
+
+/** Body: { assignments: { "0": templateId, ... }, weekdays?: number[] }: which workout each weekday has. */
+export const PUT = route(async (req: Request) => {
+  const body = await readJson(req, MAX_BYTES);
+  if (!body || typeof body !== "object") throw new ScheduleError("Send assignments");
+  const db = getDb();
+  const ctx = await ctxFor(req);
+  await setAssignments(db, body, ctx);
+  return NextResponse.json(await getSchedule(db, ctx));
+});
+
+/** Body: { weekdays: number[] } | { override: { date, scheduled, templateId? } } | { move: { from, to } }. "Today" comes from the server. */
+export const POST = route(async (req: Request) => {
+  const body = (await readJson(req, MAX_BYTES)) as {
+    weekdays?: unknown; override?: { date: unknown; scheduled: unknown; templateId?: unknown }; move?: { from: unknown; to: unknown };
+  } | null;
   if (!body || typeof body !== "object" || [body.weekdays, body.override, body.move].filter((v) => v !== undefined).length !== 1) {
-    return NextResponse.json({ error: "Send exactly one of weekdays, override or move" }, { status: 400 });
+    throw new ScheduleError("Send exactly one of weekdays, override or move");
   }
   const db = getDb();
   const ctx = await ctxFor(req);
@@ -30,8 +42,7 @@ export async function POST(req: Request) {
     }
   } catch (e) {
     if (e instanceof PartialMoveError) return NextResponse.json({ error: e.message, partial: true }, { status: 500 });
-    if (e instanceof ScheduleError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;
   }
   return NextResponse.json(await getSchedule(db, ctx));
-}
+});

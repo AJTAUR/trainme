@@ -9,8 +9,9 @@ import type { OwnerContext } from "./ownerContext";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function getStreak(db: Db, ctx: OwnerContext): Promise<StreakResult> {
-  const versions = (await db.select().from(scheduleVersions)).map((v) => ({ effectiveFrom: v.effectiveFrom, weekdays: v.weekdays }));
-  const overrides = (await db.select().from(scheduleOverrides)).map((o) => ({ date: o.date, scheduled: o.scheduled }));
+  // Only the columns the streak needs: it keeps working while a database update is pending.
+  const versions = await db.select({ effectiveFrom: scheduleVersions.effectiveFrom, weekdays: scheduleVersions.weekdays }).from(scheduleVersions);
+  const overrides = await db.select({ date: scheduleOverrides.date, scheduled: scheduleOverrides.scheduled }).from(scheduleOverrides);
   const done = await db.select().from(sessions).where(eq(sessions.status, "completed"));
   return computeStreak({
     today: ctx.today, versions, overrides,
