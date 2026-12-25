@@ -189,3 +189,17 @@ describe("Runner", () => {
     expect(prime).toHaveBeenCalled();
   });
 });
+
+it("plays a sectioned workout in order, with every round's sets and their own targets", () => {
+  const place = (section: string, sectionPosition: number, sectionRepeats: number) => ({ section, sectionPosition, sectionRepeats });
+  const sectioned = { id: "t", name: "Test Mix", items: [
+    { exerciseId: "plank", trackingType: "bodyweight_reps" as const, sets: 1, reps: 5, unit: "lb" as const, ...place("Warm-up", 0, 1) },
+    { exerciseId: "bench", trackingType: "weighted_reps" as const, sets: 2, reps: 10, weight: 50, unit: "lb" as const, note: "Slow", ...place("Superset", 1, 2),
+      setsDetail: [{ reps: 10, weight: 50, unit: "lb" as const }, { reps: 8, weight: 60, unit: "lb" as const }] },
+  ] };
+  render(<Harness initial={startSession(sectioned, lookup, new Date(), "UTC")} />);
+  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Plank", "Bench Press"]);
+  const bench = () => screen.getByRole("heading", { name: "Bench Press" }).closest("section")!;
+  for (let n = 1; n <= 4; n++) fireEvent.click(within(bench()).getByRole("button", { name: `Complete set ${n}` }));
+  expect(latest.sets.filter((s) => s.completedAt).map((s) => [s.setNumber, s.actualReps, s.actualWeight])).toEqual([[1, 10, 50], [2, 8, 60], [3, 10, 50], [4, 8, 60]]);
+});

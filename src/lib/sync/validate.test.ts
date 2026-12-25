@@ -108,6 +108,19 @@ describe("parseSyncBatch", () => {
     rejects(c, /snapshot/);
   });
 
+  it("keeps the section fields of a snapshot and rejects nonsense in them", () => {
+    const base = { name: "Squat", muscles: ["quads"], media: [] };
+    const withSnapshot = (extra: object) => {
+      const b = valid(); (b.sessionExercises[0] as Record<string, unknown>).snapshot = { ...base, ...extra };
+      return b;
+    };
+    const place = { section: "Superset", sectionPosition: 1, sectionRepeats: 3, setsPerRound: 2, note: "Slow", targetDurationsSec: [30, 45] };
+    expect(parseSyncBatch(withSnapshot(place)).sessionExercises[0].snapshot).toEqual({ ...base, ...place });
+    for (const bad of [{ section: "" }, { sectionPosition: -1 }, { sectionRepeats: 0 }, { sectionRepeats: 21 }, { setsPerRound: 1.5 }, { note: 4 }, { targetDurationsSec: ["x"] }]) {
+      rejects(withSnapshot(bad), /snapshot/);
+    }
+  });
+
   it("keeps optional snapshot fields (exerciseId, mediaUrl, targetDurationSec) and stays backward compatible", () => {
     const b = valid();
     const snap = { name: "Plank", muscles: [], media: ["https://x/0.jpg"], exerciseId: "Plank", mediaUrl: null, targetDurationSec: 45 };

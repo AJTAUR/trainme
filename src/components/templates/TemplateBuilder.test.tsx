@@ -71,3 +71,22 @@ describe("TemplateBuilder units", () => {
     expect(posted!.items[0]).toMatchObject({ unit: "kg" });
   });
 });
+
+it("editing a sectioned workout keeps each exercise's section, note and per-set targets", async () => {
+  const place = { section: "Superset", sectionPosition: 1, sectionRepeats: 3, note: "Slow" };
+  const items = [
+    { exerciseId: "plank", trackingType: "timed", sets: 2, durationSec: 30, unit: "lb", ...place, setsDetail: [{ durationSec: 30 }, { durationSec: 45 }] },
+    { exerciseId: "plank", trackingType: "timed", sets: 1, durationSec: 30, unit: "lb", ...place },
+  ];
+  let put: { items: unknown[] } | null = null;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "PUT") put = JSON.parse(init.body as string);
+    if (url.startsWith("/api/templates")) return Response.json(init ? {} : [{ id: "t", name: "Core", items }]);
+    return Response.json(url.startsWith("/api/exercises") ? [plank] : {});
+  }));
+  render(<TemplateBuilder id="t" />);
+  fireEvent.click((await screen.findAllByRole("button", { name: "Bodyweight" }))[1]);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(put).not.toBeNull());
+  expect(put!.items).toEqual([items[0], { exerciseId: "plank", trackingType: "bodyweight_reps", sets: 1, reps: 10, unit: "lb", ...place }]);
+});

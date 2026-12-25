@@ -1,8 +1,9 @@
-import type { ExerciseSnapshot, TrackingType, WeightUnit } from "@/db/schema";
+import type { ExerciseSnapshot, SetTarget, TrackingType, WeightUnit } from "@/db/schema";
 import { itemWithType, type UiTrackingType } from "@/lib/templateItemDefaults";
 import type { ExerciseSummary } from "@/lib/exerciseSearch";
 import type { ActiveWorkout, SessionExerciseRow, SessionSetRow, SyncBatch } from "@/lib/sync/types";
 import type { TemplateItem } from "@/lib/templates";
+import { DEFAULT_SECTION, setTargetsOf } from "./sections";
 
 /**
  * Pure workout-session logic. Every function returns a NEW ActiveWorkout and
@@ -60,6 +61,19 @@ export function snapshotOf(e: ExerciseInfo, targetDurationSec?: number): Exercis
   return s;
 }
 
+/** What a snapshot says about the exercise's place in the workout; a swap keeps it. */
+function placeOf(s: ExerciseSnapshot): Partial<ExerciseSnapshot> {
+  const { section, sectionPosition, sectionRepeats, setsPerRound, note } = s;
+  return { ...(section !== undefined && { section, sectionPosition, sectionRepeats, setsPerRound }), ...(note !== undefined && { note }) };
+}
+
+/** Seconds of each set, when the item is timed and they are not all the same. */
+function mixedDurations(item: TemplateItem, targets: SetTarget[]): number[] | undefined {
+  if (item.trackingType !== "timed") return undefined;
+  const seconds = targets.map((t) => t.durationSec ?? 0);
+  return seconds.every((s) => s === seconds[0]) ? undefined : seconds;
+}
+
 /** Exercise id of a session exercise (snapshot id, if recorded). */
 export const exerciseIdOf = (e: SessionExerciseRow): string | undefined => e.snapshot.exerciseId;
 
@@ -96,14 +110,24 @@ export function startSession(
       id: item.exerciseId, name: item.exerciseId, primaryMuscles: [], imageUrls: [], mediaUrl: null,
     };
     const id = newId();
+    const targets = setTargetsOf(item);
+    const targetDurationsSec = mixedDurations(item, targets);
+    const sectionRepeats = item.sectionRepeats ?? 1;
     rows.push({
       id, sessionId, position,
-      snapshot: snapshotOf(info, item.trackingType === "timed" ? item.durationSec : undefined),
+      snapshot: {
+        ...snapshotOf(info, item.trackingType === "timed" ? item.durationSec : undefined),
+        ...(targetDurationsSec && { targetDurationsSec }),
+        section: item.section ?? DEFAULT_SECTION, sectionPosition: item.sectionPosition ?? 0, sectionRepeats, setsPerRound: targets.length,
+        ...(item.note && { note: item.note }),
+      },
       trackingType: item.trackingType, replacedFrom: null, updatedAt: nowIso,
     });
-    for (let n = 1; n <= item.sets; n++) {
+    // Every round's sets, numbered through: the same order as buildPlayQueue's setIndex.
+    for (let n = 1; n <= targets.length * sectionRepeats; n++) {
+      const target = targets[(n - 1) % targets.length];
       sets.push(plannedSet(newId(), id, n, {
-        targetReps: item.reps ?? null, targetWeight: item.weight ?? null, unit: item.unit,
+        targetReps: target.reps ?? null, targetWeight: target.weight ?? null, unit: target.unit ?? item.unit,
       }, nowIso));
     }
   });
@@ -219,7 +243,11 @@ export function swapExercise(
     ? null
     : itemWithType(newExercise.id, trackingType as UiTrackingType, mine[0]?.unit ?? "lb");
   const targets = defaults && { targetReps: defaults.reps ?? null, targetWeight: defaults.weight ?? null };
-  const snapshot = snapshotOf(newExercise, defaults ? defaults.durationSec : e.snapshot.targetDurationSec);
+  const snapshot: ExerciseSnapshot = {
+    ...snapshotOf(newExercise, defaults ? defaults.durationSec : e.snapshot.targetDurationSec),
+    ...(!defaults && e.snapshot.targetDurationsSec && { targetDurationsSec: e.snapshot.targetDurationsSec }),
+    ...placeOf(e.snapshot),
+  };
   const clear = (s: SessionSetRow, sessionExerciseId: string, setNumber: number): SessionSetRow => {
     const next = { ...s, sessionExerciseId, setNumber, actualReps: null, actualWeight: null, durationSec: null, ...targets };
     const same = (Object.keys(next) as (keyof SessionSetRow)[]).every((k) => next[k] === s[k]);

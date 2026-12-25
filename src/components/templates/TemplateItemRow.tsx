@@ -4,7 +4,7 @@ import { ExerciseMedia } from "@/components/ExerciseMedia";
 import type { ExerciseSummary } from "@/lib/exerciseSearch";
 import { parseWeightInput } from "@/lib/units";
 import type { TemplateItem } from "@/lib/templates";
-import { itemWithType, TRACKING_OPTIONS } from "@/lib/templateItemDefaults";
+import { itemWithType, placementOf, TRACKING_OPTIONS } from "@/lib/templateItemDefaults";
 
 const TYPES = TRACKING_OPTIONS;
 
@@ -66,7 +66,7 @@ export function TemplateItemRow({ item, exercise, first, last, onChange, onMove,
             key={t.value}
             type="button"
             aria-pressed={item.trackingType === t.value}
-            onClick={() => item.trackingType !== t.value && onChange(itemWithType(item.exerciseId, t.value, item.unit, item.sets))}
+            onClick={() => item.trackingType !== t.value && onChange({ ...itemWithType(item.exerciseId, t.value, item.unit, item.sets), ...placementOf(item) })}
             className={`min-h-11 flex-1 rounded-field border text-sm ${item.trackingType === t.value ? "border-primary bg-primary text-primary-ink" : "border-line"}`}
           >
             {t.label}

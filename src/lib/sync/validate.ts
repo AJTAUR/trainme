@@ -27,6 +27,8 @@ const MAX_DURATION_SEC = 86_400;
 const MAX_DISTANCE = 1_000_000;
 const MAX_POSITION = 1_000;
 const MAX_SET_NUMBER = 1_000;
+const MAX_REPEATS = 20;
+const MAX_SETS_PER_ROUND = 20;
 const MAX_NOTE = 2_000;
 const MAX_TEXT = 200;
 
@@ -126,6 +128,16 @@ function snapshot(o: Obj, k: string, p: string): ExerciseSnapshot {
   if (v.exerciseId !== undefined) out.exerciseId = str(v.exerciseId, `${path}.exerciseId`, 1, MAX_TEXT);
   if (v.mediaUrl !== undefined) out.mediaUrl = strOrNull(v, "mediaUrl", path, 2_000);
   if (v.targetDurationSec !== undefined) out.targetDurationSec = int(v, "targetDurationSec", path, 0, MAX_DURATION_SEC);
+  if (v.targetDurationsSec !== undefined) {
+    const list = v.targetDurationsSec;
+    if (!Array.isArray(list) || list.length > MAX_SETS_PER_ROUND) fail(`${path}.targetDurationsSec`, `must be an array of at most ${MAX_SETS_PER_ROUND} integers`);
+    out.targetDurationsSec = (list as unknown[]).map((sec) => int({ sec }, "sec", `${path}.targetDurationsSec`, 0, MAX_DURATION_SEC));
+  }
+  if (v.section !== undefined) out.section = str(v.section, `${path}.section`, 1, MAX_TEXT);
+  if (v.sectionPosition !== undefined) out.sectionPosition = int(v, "sectionPosition", path, 0, MAX_POSITION);
+  if (v.sectionRepeats !== undefined) out.sectionRepeats = int(v, "sectionRepeats", path, 1, MAX_REPEATS);
+  if (v.setsPerRound !== undefined) out.setsPerRound = int(v, "setsPerRound", path, 1, MAX_SETS_PER_ROUND);
+  if (v.note !== undefined) out.note = str(v.note, `${path}.note`, 0, MAX_NOTE);
   return out;
 }
 

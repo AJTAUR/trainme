@@ -1,12 +1,12 @@
 import type { TrackingType } from "@/db/schema";
-import { itemWithType, type UiTrackingType } from "@/lib/templateItemDefaults";
+import { itemWithType, placementOf, type UiTrackingType } from "@/lib/templateItemDefaults";
 import type { Template, TemplateItem } from "@/lib/templates";
 
 /**
  * Items of a saved workout after swapping the exercise at `position` ("Also change this
  * exercise in my saved workout"). Every other item is kept as is. Same tracking type:
  * only the exercise id changes (sets, reps, weight, duration kept). New type: the item
- * gets that type's defaults with the same set count and unit.
+ * gets that type's defaults with the same set count and unit. Its section and note stay.
  *
  * Returns null when the saved workout no longer has `expectedExerciseId` at `position`
  * (it was edited since the workout started), so a stale swap never overwrites the wrong item.
@@ -19,7 +19,7 @@ export function swapTemplateItem(
   if (!old || expectedExerciseId === undefined || old.exerciseId !== expectedExerciseId) return null;
   const next = trackingType === old.trackingType
     ? { ...old, exerciseId: newExerciseId }
-    : itemWithType(newExerciseId, trackingType as UiTrackingType, old.unit, old.sets);
+    : { ...itemWithType(newExerciseId, trackingType as UiTrackingType, old.unit, old.sets), ...placementOf(old) };
   return items.map((it, i) => (i === position ? next : it));
 }
 

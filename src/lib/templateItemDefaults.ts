@@ -17,3 +17,9 @@ export function itemWithType(exerciseId: string, trackingType: UiTrackingType, u
   if (trackingType === "bodyweight_reps") return { ...base, reps: 10 };
   return { ...base, reps: 10, weight: 0 };
 }
+
+/** The fields that say where an item sits in its workout; they stay when the exercise or its type changes. */
+export function placementOf(item: TemplateItem): Pick<TemplateItem, "section" | "sectionPosition" | "sectionRepeats" | "note"> {
+  const { section, sectionPosition, sectionRepeats, note } = item;
+  return { ...(sectionPosition !== undefined && { section, sectionPosition, sectionRepeats }), ...(note !== undefined && { note }) };
+}

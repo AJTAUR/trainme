@@ -24,6 +24,13 @@ describe("swapTemplateItem", () => {
     expect(swapTemplateItem(items, 0, "bench", "plank2", "timed")![0]).toEqual({ exerciseId: "plank2", trackingType: "timed", sets: 3, durationSec: 30, unit: "lb" });
   });
 
+  it("the new exercise keeps its section and note, also when the type changes", () => {
+    const place = { section: "Superset", sectionPosition: 1, sectionRepeats: 3, note: "Slow" };
+    const list = items.map((i) => ({ ...i, ...place }));
+    expect(swapTemplateItem(list, 1, "plank", "dips", "weighted_reps")![1]).toMatchObject({ exerciseId: "dips", ...place });
+    expect(swapTemplateItem(list, 2, "fly", "db_fly", "weighted_reps")![2]).toMatchObject({ exerciseId: "db_fly", ...place });
+  });
+
   it("refuses when the saved workout changed since the start (position gone or another exercise there)", () => {
     expect(swapTemplateItem(items, 5, "fly", "x", "weighted_reps")).toBeNull();
     expect(swapTemplateItem(items, 0, "fly", "x", "weighted_reps")).toBeNull();

@@ -5,6 +5,8 @@ import {
   previousPerformance, resumeSession, startSession, swapExercise, undoSet, type ExerciseInfo, type SetSummary,
 } from "./session";
 import type { ActiveWorkout } from "@/lib/sync/types";
+import { parseSyncBatch } from "@/lib/sync/validate";
+import { buildPlayQueue, normalizeTemplate } from "./sections";
 
 const ex = (id: string, name: string, muscles: string[] = ["chest"]): ExerciseInfo => ({
   id, name, primaryMuscles: muscles, imageUrls: [`https://img/${id}/0.jpg`, `https://img/${id}/1.jpg`], mediaUrl: null,
@@ -66,6 +68,7 @@ describe("startSession", () => {
     expect(exAt(w, 0).snapshot).toEqual({
       exerciseId: "bench", name: "Bench Press", muscles: ["chest"],
       media: ["https://img/bench/0.jpg", "https://img/bench/1.jpg"], mediaUrl: null,
+      section: "Workout", sectionPosition: 0, sectionRepeats: 1, setsPerRound: 3,
     });
     expect(exAt(w, 2).snapshot.targetDurationSec).toBe(45);
     expect(exAt(w, 2).trackingType).toBe("timed");
@@ -447,5 +450,59 @@ describe("previousPerformance", () => {
     expect(previousPerformance(history, "bench").map((s) => [s.sessionId, s.setNumber, s.actualWeight]))
       .toEqual([["new", 1, 20], ["new", 2, 25]]);
     expect(previousPerformance(history, "nope")).toEqual([]);
+  });
+});
+
+describe("sectioned templates", () => {
+  const place = (section: string, sectionPosition: number, sectionRepeats: number) => ({ section, sectionPosition, sectionRepeats });
+  const sectioned = { id: "t2", name: "Test Mix", items: [
+    { exerciseId: "plank", trackingType: "timed", sets: 2, durationSec: 30, unit: "lb", ...place("Warm-up", 0, 1), setsDetail: [{ durationSec: 30 }, { durationSec: 45 }] },
+    { exerciseId: "bench", trackingType: "weighted_reps", sets: 2, reps: 10, weight: 50, unit: "lb", note: "Slow", ...place("Superset", 1, 3),
+      setsDetail: [{ reps: 10, weight: 50, unit: "lb" }, { reps: 8, weight: 25, unit: "kg" }] },
+    { exerciseId: "row", trackingType: "weighted_reps", sets: 1, reps: 12, weight: 40, unit: "lb", ...place("Superset", 1, 3) },
+  ] satisfies TemplateItem[] };
+  const begin = () => startSession(sectioned, BANK, T0, "UTC", { newId: ids() });
+
+  it("snapshots where each exercise sits, its sets per round and its note", () => {
+    const w = begin();
+    expect(exAt(w, 0).snapshot).toMatchObject({ ...place("Warm-up", 0, 1), setsPerRound: 2, targetDurationSec: 30, targetDurationsSec: [30, 45] });
+    expect(exAt(w, 1).snapshot).toMatchObject({ ...place("Superset", 1, 3), setsPerRound: 2, note: "Slow" });
+    expect(exAt(w, 1).snapshot).not.toHaveProperty("targetDurationsSec");
+    expect(exAt(w, 2).snapshot).not.toHaveProperty("note");
+  });
+
+  it("plans the sets of every round, each with its own target and unit", () => {
+    const w = begin();
+    expect(setsOf(w, 1).map((s) => [s.setNumber, s.targetReps, s.targetWeight, s.unit])).toEqual([
+      [1, 10, 50, "lb"], [2, 8, 25, "kg"], [3, 10, 50, "lb"], [4, 8, 25, "kg"], [5, 10, 50, "lb"], [6, 8, 25, "kg"],
+    ]);
+    expect(setsOf(w, 2)).toHaveLength(3);
+  });
+
+  it("the play queue points at exactly the session's rows", () => {
+    const w = begin();
+    const queue = buildPlayQueue(normalizeTemplate(sectioned));
+    expect(queue).toHaveLength(w.sets.length);
+    for (const step of queue) {
+      expect(exAt(w, step.exerciseIndex).snapshot.exerciseId).toBe(step.exerciseId);
+      expect(setsOf(w, step.exerciseIndex)[step.setIndex]).toMatchObject({ setNumber: step.setIndex + 1, targetReps: step.targets.reps ?? null });
+    }
+  });
+
+  it("a plain template is one section called Workout", () => {
+    expect(exAt(start(), 0).snapshot).toMatchObject({ ...place("Workout", 0, 1), setsPerRound: 3 });
+  });
+
+  it("a swapped exercise keeps its place in the workout, before and after logging a set", () => {
+    const want = { ...place("Superset", 1, 3), setsPerRound: 2, note: "Slow", exerciseId: "db_fly" };
+    const w = begin();
+    expect(currentAt(swapExercise(w, 1, BANK.db_fly, at(MIN)), 1).snapshot).toMatchObject(want);
+    const logged = logSet(w, exAt(w, 1).id, {}, at(MIN));
+    expect(currentAt(swapExercise(logged, 1, BANK.db_fly, at(2 * MIN), { newId: ids() }), 1).snapshot).toMatchObject(want);
+  });
+
+  it("survives the sync payload check unchanged", () => {
+    const batch = JSON.parse(JSON.stringify(diffWorkout(null, begin())));
+    expect(parseSyncBatch(batch).sessionExercises).toEqual(batch.sessionExercises);
   });
 });
