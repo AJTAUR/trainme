@@ -1,11 +1,5 @@
-import { ExerciseBrowser } from "@/components/ExerciseBrowser";
-import PageHeader from "@/components/shell/PageHeader";
+import LibraryScreen from "@/components/exercises/LibraryScreen";
 
 export default function Page() {
-  return (
-    <>
-      <PageHeader title="Library" subtitle="Search and browse every exercise." />
-      <ExerciseBrowser />
-    </>
-  );
+  return <LibraryScreen />;
 }
