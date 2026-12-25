@@ -61,10 +61,10 @@ export function DatabaseUpdateRow() {
     <>
       <button
         type="button" disabled={busy} onClick={recheck}
-        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-field border border-line px-3 text-left"
+        className="min-h-11 w-full rounded-field border border-line px-3 py-2 text-left"
       >
-        <span>Check for app updates</span>
-        <span role="status" className={`text-sm ${phase === "available" ? "font-semibold text-primary" : "text-muted"}`}>{STATUS_TEXT[phase]}</span>
+        <span className="block">Check for app updates</span>
+        <span role="status" className={`block text-sm ${phase === "available" ? "font-semibold text-primary" : "text-muted"}`}>{STATUS_TEXT[phase]}</span>
       </button>
       {(phase === "available" || phase === "updating") && (
         <button type="button" disabled={busy} onClick={() => void update()} className={`${updateButton} w-full`}>
