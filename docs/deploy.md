@@ -81,7 +81,7 @@ If you change a variable later, Vercel uses it only after a new deployment: open
 3. **Step 2:** check that the database host shown is your Supabase one (it ends in
    `pooler.supabase.com`), then tap **Create tables**.
 4. **Step 3:** tap **Load exercises** (about 870 exercises; a few seconds).
-5. **Step 4:** type your email and a **new** password for TrainMe (at least 10 characters,
+5. **Step 4:** type your email and a **new** password for TrainMe (at least 10 characters and at most 72 bytes,
    not the database password) twice, then tap **Create my login**.
 6. You see "Setup complete". Tap **Open the app** and sign in.
 
@@ -222,7 +222,7 @@ own short history, but your own export is the real safety net.
   locks for 15 minutes. Wait, then try again.
 - **I was logged out and I did not do anything:** changing the database password (or
   `SESSION_SECRET`, if you set one) signs you out once. Sign in again.
-- **I forgot my password:** see "Forgot your password?" below.
+- **I forgot my password:** see "Forgot your password?" below (it works from your phone).
 - **Pages show an error right after deploying:** the tables are probably missing.
   Open `/setup` (section 4; after an update, tap **Update database**).
 - **Library is empty:** `/setup`, "Load exercises" (section 4), or `import:exercises` from a computer.
@@ -278,10 +278,28 @@ This is your TrainMe login. The database password is a different one and does no
 
 ## Forgot your password?
 
-This needs a computer today: the app cannot send a reset email, and `/setup` cannot change an
-existing login. Follow "Alternative: from a computer" and run only the `seed:user` command, with
-the **same email** as your login. It replaces the password and keeps your workouts. (With a
-different email it refuses: "An owner already exists".)
+You can do this from your phone, with no computer:
+
+1. **Vercel:** open the project, **Settings, Environment Variables**, and add `SETUP_TOKEN` with
+   any **24 or more random letters and numbers** (make it up, then keep it in your password
+   manager). Skip this if your Supabase database password is strong (16 or more characters): you
+   can type that instead.
+2. **Redeploy** (Deployments, the latest one, Redeploy) and wait until it is Ready.
+3. Open `https://<your app>/setup`, type the token (or the database password) and tap **Continue**.
+4. On "Setup is already complete", find **Reset login password**. Type a new password twice (at
+   least 10 characters, at most 72 bytes; emoji and accented letters count as more) and tap
+   **Reset login password**. It says "Password reset. You can sign in with the new password now."
+   Your workouts are kept.
+5. **Close the door again:** in Vercel set `SETUP_TOKEN` back to the dummy value `disabled`
+   (shorter than 24 characters, so it is ignored) and **Redeploy**.
+
+Wrong tries wait a moment, and 5 wrong tries in a row lock `/setup` for 15 minutes. The reset
+also clears the sign-in lock for your login. Other devices stay signed in until their login
+expires (up to 30 days).
+
+**Second option, from a computer:** follow "Alternative: from a computer" and run only
+`npm run seed:user`, with the **same email** as your login. It replaces the password and keeps
+your workouts. (With a different email it refuses: "An owner already exists".)
 
 ## Alternative: Neon instead of Supabase
 

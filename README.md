@@ -84,8 +84,13 @@ See `.env.example` for the rest (push alerts, `OWNER_EMAIL`).
 
 - **Change your password:** Settings, Account, Change password. Sessions are stateless signed
   cookies, so other devices stay signed in until their cookie expires (30 days).
-- **Forgot your password?** From a computer, run `npm run seed:user` with `OWNER_EMAIL` set to the
-  same email: it sets a new password for the existing login. See `docs/deploy.md`.
+- **Forgot your password?** From your phone: in Vercel set `SETUP_TOKEN` to any 24+ random letters
+  and numbers (or rely on a strong 16+ character database password), redeploy, open `/setup`,
+  enter the token (or database password) and use **Reset login password**; then set `SETUP_TOKEN`
+  back to the dummy value `disabled` and redeploy. From a computer: `npm run seed:user` with
+  `OWNER_EMAIL` set to the same email. See `docs/deploy.md`.
+- New passwords: at least 10 characters and at most 72 bytes (bcrypt ignores the rest; emoji and
+  accented letters count as more). Existing passwords keep working.
 
 ## Deploying and phone testing
 

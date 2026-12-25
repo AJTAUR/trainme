@@ -52,6 +52,9 @@ they double as real use.
 | 39 | The old password stops working | After check 38: Log out, sign in with the old password, then with the new one (sign in with autofill the second time). | The old one gives "Invalid email or password"; the new one works. | |
 | 40 | Wrong current password is rejected | In Change password type a wrong current password. | "Your current password is wrong." and nothing changes. (5 wrong tries lock the form for 15 minutes.) | |
 | 41 | Another device stays signed in (known limitation) | Sign in on a second device or browser, then change the password on the phone. | The second device stays signed in until its login expires (up to 30 days). This is expected. | |
+| 42 | Reset a forgotten password from the phone | In Vercel set `SETUP_TOKEN` to 24+ random letters and numbers and redeploy. Open `/setup`, type the token, Continue. Under "Reset login password" type a new password twice and tap the button. | "Password reset. You can sign in with the new password now." Log out, sign in with the new password (accept Keychain's prompt). The old password gives "Invalid email or password". Workouts are still there. | |
+| 43 | Reset rejects a wrong token and a bad password | On `/setup` type a wrong token, then (with the right token) try a 9-character password, mismatching confirmations, and a very long one (over 72 bytes). | The wrong token shows "That isn't right" and no reset form. The bad passwords show plain messages and change nothing; your current password still signs in. | |
+| 44 | Close setup again after a reset | In Vercel set `SETUP_TOKEN` to `disabled` and redeploy. Open `/setup` and type the old token. | "That isn't right" (or a database-password-only page); the token no longer opens the reset form. | |
 
 ## Known limits (not bugs)
 
