@@ -9,11 +9,13 @@ type Status = { migrated: boolean; exercises: number; hasOwner: boolean; ownerEm
 let state: Status;
 let calls: { url: string; method: string; headers: Record<string, string>; body?: unknown }[];
 let ownerAnswer: () => Response;
+let resetAnswer: () => Response;
 
 beforeEach(() => {
   state = { migrated: false, exercises: 0, hasOwner: false, ownerEmailHint: "owner@example.com", tokenConfigured: false, signInReady: true, target: { host: HOST } };
   calls = [];
   ownerAnswer = () => { state.hasOwner = true; return Response.json({ ok: true, email: "owner@example.com" }, { status: 201 }); };
+  resetAnswer = () => Response.json({ ok: true });
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     const headers = Object.fromEntries(new Headers(init?.headers).entries());
@@ -24,6 +26,7 @@ beforeEach(() => {
     if (url === "/api/setup/migrate") { state.migrated = true; return Response.json({ ok: true, migrated: true }); }
     if (url === "/api/setup/exercises") { state.exercises = 873; return Response.json({ ok: true, imported: 873, exercises: 873 }); }
     if (url === "/api/setup/owner") return ownerAnswer();
+    if (url === "/api/setup/reset-password") return resetAnswer();
     return new Response("nope", { status: 404 });
   }));
 });
@@ -161,6 +164,104 @@ describe("SetupScreen", () => {
     expect(await screen.findByText(/setup is already complete/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /create my login/i })).toBeNull();
     expect(screen.queryByLabelText(/^password/i)).toBeNull();
+  });
+
+  describe("Reset login password (a login exists)", () => {
+    const NEWPW = "fake-new-password-2";
+    const newField = () => screen.getByLabelText("New password (at least 10 characters)") as HTMLInputElement;
+    const confirmField = () => screen.getByLabelText("Confirm new password") as HTMLInputElement;
+    const resetButton = () => screen.getByRole("button", { name: "Reset login password" });
+    const resetCalls = () => calls.filter((c) => c.url === "/api/setup/reset-password");
+    async function open() {
+      state = { ...state, migrated: true, exercises: 873, hasOwner: true };
+      render(<SetupScreen />);
+      await enterToken();
+      await screen.findByText(/setup is already complete/i);
+    }
+    const fill = (a: string, b = a) => {
+      fireEvent.change(newField(), { target: { value: a } });
+      fireEvent.change(confirmField(), { target: { value: b } });
+      fireEvent.click(resetButton());
+    };
+
+    it("is shown only once a login exists and the proof was accepted", async () => {
+      render(<SetupScreen />);
+      expect(screen.queryByText("Reset login password")).toBeNull();
+      cleanup();
+      await open();
+      expect(resetButton()).toBeEnabled();
+      expect([newField().type, confirmField().type]).toEqual(["password", "password"]);
+      expect([newField().autocomplete, confirmField().autocomplete]).toEqual(["new-password", "new-password"]);
+      expect(resetCalls()).toEqual([]);
+    });
+
+    it("is not shown while there is no login yet (the create-login steps are)", async () => {
+      state = { ...state, migrated: true, exercises: 873 };
+      render(<SetupScreen />);
+      await enterToken();
+      await screen.findByText(/873 exercises loaded/i);
+      expect(screen.queryByRole("button", { name: "Reset login password" })).toBeNull();
+    });
+
+    it("a confirm mismatch is caught before any request", async () => {
+      await open();
+      fill(NEWPW, `${NEWPW}x`);
+      expect(await screen.findByRole("alert")).toHaveTextContent(/do not match/i);
+      expect(resetCalls()).toEqual([]);
+    });
+
+    it.each([
+      ["a short password", "short-9ch", /at least 10 characters/],
+      ["5 emoji", "\u{1F600}\u{1F601}\u{1F602}\u{1F603}\u{1F604}", /at least 10 characters/],
+      ["73 bytes", "ab".repeat(36) + "c", /at most 72 bytes/],
+    ])("%s is caught before any request", async (_n, pw, message) => {
+      await open();
+      fill(pw);
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(resetCalls()).toEqual([]);
+    });
+
+    it("sends the proof header and the new password, then says it worked and clears the fields", async () => {
+      const setItem = vi.spyOn(Storage.prototype, "setItem");
+      await open();
+      fill(NEWPW);
+      expect(await screen.findByRole("status")).toHaveTextContent("Password reset. You can sign in with the new password now.");
+      expect(resetCalls()).toHaveLength(1);
+      const c = resetCalls()[0];
+      expect(c.method).toBe("POST");
+      expect(c.headers["x-setup-token"]).toBe(TOKEN);
+      expect(c.body).toEqual({ newPassword: NEWPW });
+      expect([newField().value, confirmField().value]).toEqual(["", ""]);
+      expect(setItem).not.toHaveBeenCalled();
+      expect(document.body.textContent).not.toContain(NEWPW);
+    });
+
+    it("shows the server's plain message and keeps the fields on a failure", async () => {
+      resetAnswer = () => Response.json({ error: "Do not use one repeated character." }, { status: 400 });
+      await open();
+      fill(NEWPW);
+      expect(await screen.findByRole("alert")).toHaveTextContent("Do not use one repeated character.");
+      expect(newField().value).toBe(NEWPW);
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("show/hide switches both fields; 44px targets", async () => {
+      await open();
+      fireEvent.click(screen.getByRole("button", { name: "Show passwords" }));
+      expect([newField().type, confirmField().type]).toEqual(["text", "text"]);
+      fireEvent.click(screen.getByRole("button", { name: "Hide passwords" }));
+      expect([newField().type, confirmField().type]).toEqual(["password", "password"]);
+      for (const el of [newField(), confirmField(), resetButton(), screen.getByRole("button", { name: "Show passwords" })]) {
+        expect(el.className).toMatch(/min-h-1[2-9]|min-h-11/);
+      }
+    });
+
+    it("no connection gives a plain message", async () => {
+      await open();
+      (fetch as unknown as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => { throw new TypeError("offline"); });
+      fill(NEWPW);
+      expect(await screen.findByRole("alert")).toHaveTextContent(/Could not reach TrainMe/);
+    });
   });
 
   it("an existing login with a pending database update: one button applies it", async () => {

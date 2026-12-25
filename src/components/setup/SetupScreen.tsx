@@ -27,11 +27,16 @@ export function SetupScreen() {
   const [proof, setProof] = useState("");
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState<"" | "status" | "migrate" | "exercises" | "owner">("");
+  const [busy, setBusy] = useState<"" | "status" | "migrate" | "exercises" | "owner" | "reset">("");
   const [done, setDone] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  // "Reset login password" (a login exists): lives only in this component's state, like the proof.
+  const [resetPw, setResetPw] = useState("");
+  const [resetConfirm, setResetConfirm] = useState("");
+  const [showReset, setShowReset] = useState(false);
+  const [resetDone, setResetDone] = useState(false);
 
   async function call(path: string, method: "GET" | "POST", body?: unknown): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
     const res = await fetch(path, {
@@ -102,6 +107,19 @@ export function SetupScreen() {
     });
   };
 
+  const onReset = (e: FormEvent) => {
+    e.preventDefault();
+    setResetDone(false);
+    const tooWeak = newPasswordProblem(resetPw);
+    if (tooWeak) { setError(tooWeak); return; }
+    if (resetPw !== resetConfirm) { setError("The two passwords do not match."); return; }
+    void run("reset", async () => {
+      const r = await call("/api/setup/reset-password", "POST", { newPassword: resetPw });
+      if (r.ok) { setResetPw(""); setResetConfirm(""); setShowReset(false); setResetDone(true); return; }
+      setError(typeof r.data.error === "string" ? r.data.error : `Something went wrong (${r.status}). Try again.`);
+    });
+  };
+
   const field = "min-h-12 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 text-base text-slate-100 placeholder-slate-400";
   const button = "min-h-12 w-full rounded-lg bg-white px-4 text-base font-semibold text-slate-900 disabled:bg-slate-700 disabled:text-slate-400";
   const alert = error ? <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{error}</p> : null;
@@ -167,6 +185,32 @@ export function SetupScreen() {
             </button>
           </>
         )}
+        <section className="flex flex-col gap-2 rounded-xl bg-slate-800/60 p-4">
+          <h2 className="font-semibold">Reset login password</h2>
+          <p className="text-sm text-slate-300">Forgot your TrainMe password? Choose a new one here. Your workouts are kept.</p>
+          <form onSubmit={onReset} className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1 text-sm text-slate-300">New password (at least {MIN_PASSWORD} characters)
+              <input type={showReset ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                required value={resetPw} onChange={(e) => setResetPw(e.target.value)} className={field} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm text-slate-300">Confirm new password
+              <input type={showReset ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                required value={resetConfirm} onChange={(e) => setResetConfirm(e.target.value)} className={field} />
+            </label>
+            <button type="button" onClick={() => setShowReset(!showReset)}
+              className="min-h-12 w-full rounded-lg border border-slate-600 px-4 text-base font-semibold text-slate-100">
+              {showReset ? "Hide passwords" : "Show passwords"}
+            </button>
+            <button type="submit" disabled={busy !== ""} className={button}>
+              {busy === "reset" ? "Resetting..." : "Reset login password"}
+            </button>
+          </form>
+          {resetDone && (
+            <p role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-300">
+              Password reset. You can sign in with the new password now.
+            </p>
+          )}
+        </section>
         {alert}
         <a href="/login" className={`${button} flex items-center justify-center`}>Open the app</a>
         {tokenReminder}
