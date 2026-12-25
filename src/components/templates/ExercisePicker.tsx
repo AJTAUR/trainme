@@ -9,13 +9,21 @@ export function ExercisePicker({ onPick, onClose, title = "Add exercise", header
   onPick: (e: ExerciseSummary) => void; onClose: () => void; title?: string; header?: ReactNode;
 }) {
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-[60] mx-auto max-w-md overflow-y-auto bg-slate-900 px-4 pb-6 pt-[max(1rem,env(safe-area-inset-top))]">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        <button type="button" onClick={onClose} className="min-h-11 min-w-11 rounded-lg border border-slate-600 px-4">Close</button>
+    <div
+      role="dialog" aria-modal="true" aria-label={title}
+      className="fixed inset-0 z-[60] mx-auto flex max-w-[560px] flex-col bg-canvas"
+      style={{ paddingLeft: "var(--safe-left)", paddingRight: "var(--safe-right)" }}
+    >
+      <div className="shrink-0 px-4 pb-2" style={{ paddingTop: "calc(var(--safe-top) + 8px)" }}>
+        <div className="flex min-h-11 items-center justify-between gap-3">
+          <h2 className="truncate text-[22px] font-bold">{title}</h2>
+          <button type="button" onClick={onClose} className="min-h-11 min-w-11 rounded-full bg-chip px-4 font-semibold">Close</button>
+        </div>
+        {header}
       </div>
-      {header}
-      <ExerciseBrowser onPick={onPick} />
+      <div className="page-body" style={{ paddingBottom: "calc(var(--safe-bottom) + 24px)" }}>
+        <ExerciseBrowser onPick={onPick} stickyTop="0px" />
+      </div>
     </div>
   );
 }

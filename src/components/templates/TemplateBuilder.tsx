@@ -7,6 +7,7 @@ import type { Template, TemplateItem } from "@/lib/templates";
 import type { Unit } from "@/lib/units";
 import { useSettings } from "@/hooks/useSettings";
 import { itemWithType } from "@/lib/templateItemDefaults";
+import ScreenFrame from "@/components/shell/ScreenFrame";
 import { ExercisePicker } from "./ExercisePicker";
 import { TemplateItemRow } from "./TemplateItemRow";
 
@@ -97,53 +98,60 @@ export function TemplateBuilder({ id }: { id: string | "new" }) {
     else setError("Could not delete.");
   }
 
-  if (loading) return <p className="text-slate-400">Loading…</p>;
+  if (loading) {
+    return <ScreenFrame title={isNew ? "New workout" : "Edit workout"} closeHref="/templates"><p className="px-4 py-6 text-muted">Loading…</p></ScreenFrame>;
+  }
 
   return (
-    <div className="pb-24">
-      <input
-        aria-label="Workout name"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        placeholder="Workout name"
-        maxLength={100}
-        className="min-h-11 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 text-lg"
-      />
-      <ul className="mt-3 space-y-2">
-        {drafts.map((d, i) => (
-          <TemplateItemRow
-            key={d.key}
-            item={d.item}
-            exercise={exercises[d.item.exerciseId]}
-            first={i === 0}
-            last={i === drafts.length - 1}
-            onChange={(item) => update(d.key, item)}
-            onMove={(dir) => move(i, dir)}
-            onRemove={() => setDrafts((x) => x.filter((y) => y.key !== d.key))}
-          />
-        ))}
-      </ul>
-      {drafts.length === 0 && <p className="mt-4 text-center text-slate-400">No exercises yet.</p>}
-      <button type="button" onClick={() => setPicking(true)} className="mt-3 min-h-11 w-full rounded-lg border border-slate-600">
-        Add exercise
-      </button>
-      {!isNew && (
-        <button type="button" onClick={() => void remove()} className="mt-3 min-h-11 w-full rounded-lg border border-red-500 text-red-400">
-          Delete
-        </button>
-      )}
-      {error && <p role="alert" className="mt-3 text-red-400">{error}</p>}
-      <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-1/2 z-40 w-full max-w-md -translate-x-1/2 border-t border-slate-700 bg-slate-900 p-3">
+    <ScreenFrame
+      title={isNew ? "New workout" : "Edit workout"}
+      closeHref="/templates"
+      bottom={
         <button
           type="button"
           disabled={saving || !name.trim()}
           onClick={() => void save()}
-          className="min-h-12 w-full rounded-lg bg-white font-semibold text-slate-900 disabled:opacity-50"
+          className="min-h-12 w-full rounded-field bg-primary font-semibold text-primary-ink disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save"}
         </button>
+      }
+    >
+      <div className="space-y-3 px-4 py-3">
+        <input
+          aria-label="Workout name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Workout name"
+          maxLength={100}
+          className="min-h-12 w-full rounded-field border border-line bg-surface px-4 text-lg font-semibold"
+        />
+        <ul className="space-y-3">
+          {drafts.map((d, i) => (
+            <TemplateItemRow
+              key={d.key}
+              item={d.item}
+              exercise={exercises[d.item.exerciseId]}
+              first={i === 0}
+              last={i === drafts.length - 1}
+              onChange={(item) => update(d.key, item)}
+              onMove={(dir) => move(i, dir)}
+              onRemove={() => setDrafts((x) => x.filter((y) => y.key !== d.key))}
+            />
+          ))}
+        </ul>
+        {drafts.length === 0 && <p className="py-4 text-center text-muted">No exercises yet.</p>}
+        <button type="button" onClick={() => setPicking(true)} className="min-h-12 w-full rounded-field border border-line bg-surface font-semibold">
+          Add exercise
+        </button>
+        {!isNew && (
+          <button type="button" onClick={() => void remove()} className="min-h-12 w-full rounded-field border border-danger font-semibold text-danger">
+            Delete
+          </button>
+        )}
+        {error && <p role="alert" className="text-danger">{error}</p>}
       </div>
       {picking && <ExercisePicker onPick={add} onClose={() => setPicking(false)} />}
-    </div>
+    </ScreenFrame>
   );
 }

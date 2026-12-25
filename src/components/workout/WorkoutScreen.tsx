@@ -13,6 +13,7 @@ import { primeAudio } from "@/lib/workout/beep";
 import { cacheExercises, readCachedExercises, readCachedTemplates, writeCachedTemplates } from "@/lib/workout/offlineCache";
 import { loggedSetCount, startSession, type ExerciseLookup } from "@/lib/workout/session";
 import { useWakeLockControl } from "@/components/WakeLockProvider";
+import ScreenFrame from "@/components/shell/ScreenFrame";
 import { Runner } from "./Runner";
 
 
@@ -99,7 +100,8 @@ export function WorkoutScreen({ restDefaultSec: restDefault = 60, autoRest: auto
     const lookup = await fetchExercises([...new Set(t.items.map((i) => i.exerciseId))]);
     begin(startSession(t, lookup, new Date(), timezone ?? deviceTimeZone()));
     setStarting(null);
-    window.scrollTo({ top: 0 });
+    const body = document.querySelector(".page-body");
+    if (body) body.scrollTop = 0;
   }, [begin, activateWake, timezone]);
 
   // ?start=<templateId> (from Home): start once, then drop the param so a reload resumes instead.
@@ -116,7 +118,7 @@ export function WorkoutScreen({ restDefaultSec: restDefault = 60, autoRest: auto
     else setNotice("That workout no longer exists.");
   }, [startParam, loaded, workout, templates, router, start]);
 
-  if (!loaded) return <p className="text-slate-400">Loading…</p>;
+  if (!loaded) return <ScreenFrame title="Workout" closeHref="/workouts" closeIcon="back"><p className="px-4 py-6 text-muted">Loading…</p></ScreenFrame>;
 
   if (workout) {
     return (
@@ -133,47 +135,48 @@ export function WorkoutScreen({ restDefaultSec: restDefault = 60, autoRest: auto
   }
 
   return (
-    <div className="space-y-4 pb-8">
-      <h1 className="text-xl font-semibold">Workout</h1>
-      {notice && <p role="status" className="rounded-lg bg-slate-800 p-3 text-sm">{notice}</p>}
-      {staleClosed && !notice && (
-        <p role="status" className="rounded-lg bg-slate-800 p-3 text-sm text-slate-300">
-          Your last workout was left open for over 12 hours, so it was saved as abandoned.
-        </p>
-      )}
-      {storageFailed && (
-        <p role="alert" className="rounded-lg bg-red-900 p-3 text-sm font-semibold text-red-50">
-          This phone cannot save workouts offline. Keep the screen open until you finish.
-        </p>
-      )}
-      {fromCache && (
-        <p role="status" className="rounded-lg bg-slate-800 p-3 text-sm text-slate-300">
-          You are offline. These workouts were saved on this phone earlier.
-        </p>
-      )}
-      {loadError && <p role="alert" className="text-red-400">Could not load workouts. Check your connection.</p>}
-      {templates && templates.length === 0 && <p className="text-slate-400">No workouts yet. Create one first.</p>}
-      <ul className="space-y-3">
-        {templates?.map((t) => (
-          <li key={t.id} className="flex items-center gap-3 rounded-2xl border border-slate-700 p-3">
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-lg font-semibold">{t.name}</div>
-              <div className="text-sm text-slate-400">{t.items.length} {t.items.length === 1 ? "exercise" : "exercises"}</div>
-            </div>
-            <button
-              type="button"
-              disabled={starting !== null || t.items.length === 0}
-              onClick={() => void start(t, true)}
-              className="min-h-14 min-w-24 rounded-xl bg-emerald-500 px-5 text-lg font-bold text-slate-900 disabled:opacity-50"
-            >
-              {starting === t.id ? "Starting…" : "Start"}
-            </button>
-          </li>
-        ))}
-      </ul>
-      <Link href="/templates" className="flex min-h-12 items-center justify-center rounded-lg border border-slate-700 px-3">
-        Manage workouts
-      </Link>
-    </div>
+    <ScreenFrame title="Start a workout" closeHref="/workouts" closeIcon="back">
+      <div className="space-y-4 px-4 py-3">
+        {notice && <p role="status" className="rounded-field bg-chip p-3 text-sm">{notice}</p>}
+        {staleClosed && !notice && (
+          <p role="status" className="rounded-field bg-chip p-3 text-sm text-muted">
+            Your last workout was left open for over 12 hours, so it was saved as abandoned.
+          </p>
+        )}
+        {storageFailed && (
+          <p role="alert" className="rounded-field bg-danger-bg p-3 text-sm font-semibold text-danger">
+            This phone cannot save workouts offline. Keep the screen open until you finish.
+          </p>
+        )}
+        {fromCache && (
+          <p role="status" className="rounded-field bg-chip p-3 text-sm text-muted">
+            You are offline. These workouts were saved on this phone earlier.
+          </p>
+        )}
+        {loadError && <p role="alert" className="text-danger">Could not load workouts. Check your connection.</p>}
+        {templates && templates.length === 0 && <p className="text-muted">No workouts yet. Create one first.</p>}
+        <ul className="space-y-3">
+          {templates?.map((t) => (
+            <li key={t.id} className="flex items-center gap-3 rounded-card bg-surface p-4 shadow-soft">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-lg font-semibold">{t.name}</div>
+                <div className="text-sm text-muted">{t.items.length} {t.items.length === 1 ? "exercise" : "exercises"}</div>
+              </div>
+              <button
+                type="button"
+                disabled={starting !== null || t.items.length === 0}
+                onClick={() => void start(t, true)}
+                className="min-h-12 min-w-24 rounded-field bg-primary px-5 text-lg font-bold text-primary-ink disabled:opacity-50"
+              >
+                {starting === t.id ? "Starting…" : "Start"}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <Link href="/templates" className="flex min-h-12 items-center justify-center rounded-field border border-line bg-surface px-3 font-semibold">
+          Manage workouts
+        </Link>
+      </div>
+    </ScreenFrame>
   );
 }

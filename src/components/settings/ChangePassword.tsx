@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { PASSWORD_MIN as MIN, newPasswordProblem } from "@/lib/account/passwordRules";
 
 const FAILED = "Could not change the password. Try again in a minute.";
-const input = "min-h-11 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 text-base";
+const input = "min-h-11 w-full rounded-field border border-line bg-chip px-3 text-base";
 
 /**
  * Change password form (Settings, Account). The values live only in this form's state. The hidden
@@ -51,11 +51,11 @@ export function ChangePassword({ ownerEmail }: { ownerEmail?: string | null }) {
   }
 
   const field = (label: string, value: string, set: (v: string) => void, autoComplete: string) => (
-    <label className="block space-y-1 text-sm text-slate-300">
+    <label className="block space-y-1 text-sm text-muted">
       <span>{label}</span>
       <input
         type={show ? "text" : "password"} autoComplete={autoComplete} autoCapitalize="none" autoCorrect="off" spellCheck={false}
-        required value={value} onChange={(e) => set(e.target.value)} className={`${input} text-slate-100`}
+        required value={value} onChange={(e) => set(e.target.value)} className={`${input} text-ink`}
       />
     </label>
   );
@@ -72,16 +72,16 @@ export function ChangePassword({ ownerEmail }: { ownerEmail?: string | null }) {
       {field("Current password", current, setCurrent, "current-password")}
       {field(`New password (at least ${MIN} characters)`, next, setNext, "new-password")}
       {field("Repeat new password", confirm, setConfirm, "new-password")}
-      <p className="text-sm text-slate-400">
+      <p className="text-sm text-muted">
         You stay signed in here. Other devices stay signed in until their login expires (up to 30 days).
       </p>
-      {error && <p role="alert" className="rounded-lg bg-red-900 p-3 text-sm text-red-50">{error}</p>}
-      {done && <p role="status" className="rounded-lg bg-slate-800 p-3 text-sm">Password changed.</p>}
+      {error && <p role="alert" className="rounded-field bg-danger-bg p-3 text-sm text-danger">{error}</p>}
+      {done && <p role="status" className="rounded-field bg-chip p-3 text-sm">Password changed.</p>}
       <div className="grid grid-cols-2 gap-2">
-        <button type="button" onClick={() => setShow(!show)} className="min-h-11 rounded-lg border border-slate-600 px-3 text-sm font-semibold">
+        <button type="button" onClick={() => setShow(!show)} className="min-h-11 rounded-field border border-line px-3 text-sm font-semibold">
           {show ? "Hide passwords" : "Show passwords"}
         </button>
-        <button type="submit" disabled={busy} className="min-h-11 rounded-lg bg-white px-3 text-sm font-semibold text-slate-900 disabled:opacity-60">
+        <button type="submit" disabled={busy} className="min-h-11 rounded-field bg-primary px-3 text-sm font-semibold text-primary-ink disabled:opacity-60">
           {busy ? "Saving..." : "Change password"}
         </button>
       </div>

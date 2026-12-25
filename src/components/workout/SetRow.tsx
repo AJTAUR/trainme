@@ -25,7 +25,7 @@ function Stepper({ label, less, more, value, step, decimal, onCommit }: {
     const next = Math.max(0, Math.round(((value ?? 0) + d) * 100) / 100);
     if (next !== value) onCommit(next);
   };
-  const btn = "flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-slate-800 text-xl font-semibold active:bg-slate-700";
+  const btn = "flex min-h-11 min-w-11 items-center justify-center rounded-field bg-chip text-xl font-semibold active:bg-line";
   return (
     <div className="flex items-center gap-1">
       <button type="button" aria-label={less} onClick={() => nudge(-step)} className={btn}>−</button>
@@ -39,7 +39,7 @@ function Stepper({ label, less, more, value, step, decimal, onCommit }: {
         onFocus={(e) => e.currentTarget.select()}
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-        className="h-11 w-16 rounded-lg border border-slate-600 bg-slate-950 text-center text-lg tabular-nums"
+        className="h-11 w-16 rounded-field border border-line bg-canvas text-center text-lg tabular-nums"
       />
       <button type="button" aria-label={more} onClick={() => nudge(step)} className={btn}>+</button>
     </div>
@@ -60,12 +60,12 @@ export function SetRow({ set, trackingType, targetDurationSec, onEdit, onUndo }:
   const timed = trackingType === "timed";
   const weighted = trackingType === "weighted_reps" || trackingType === "assisted";
   return (
-    <li className={`flex items-center gap-2 rounded-lg px-2 py-1 ${done ? "bg-emerald-950/60" : ""}`}>
-      <span className="w-12 shrink-0 text-sm text-slate-400">Set {n}</span>
+    <li className={`flex items-center gap-2 rounded-field px-2 py-1 ${done ? "bg-success/10" : ""}`}>
+      <span className="w-12 shrink-0 text-sm text-muted">Set {n}</span>
       {timed ? (
         <span className="flex-1 text-lg tabular-nums">
           {done && set.durationSec !== null ? formatDuration(set.durationSec * 1000) : formatDuration((targetDurationSec ?? 0) * 1000)}
-          {!done && <span className="ml-1 text-sm text-slate-400">target</span>}
+          {!done && <span className="ml-1 text-sm text-muted">target</span>}
         </span>
       ) : (
         <div className="flex flex-1 flex-wrap items-center gap-x-3 gap-y-1">
@@ -81,19 +81,19 @@ export function SetRow({ set, trackingType, targetDurationSec, onEdit, onUndo }:
                 value={set.actualWeight ?? set.targetWeight} step={set.unit === "kg" ? 2 : 5} decimal
                 onCommit={(v) => onEdit({ actualWeight: v })}
               />
-              <span className="text-sm text-slate-400">{set.unit}</span>
+              <span className="text-sm text-muted">{set.unit}</span>
             </div>
           )}
         </div>
       )}
       {done && (
         <div className="flex shrink-0 items-center gap-1">
-          <span className="rounded bg-emerald-700 px-2 py-0.5 text-xs font-semibold">Done</span>
+          <span className="rounded bg-success px-2 py-0.5 text-xs font-semibold text-white">Done</span>
           <button
             type="button"
             aria-label={`Undo set ${n}`}
             onClick={onUndo}
-            className="min-h-11 min-w-11 rounded-lg border border-slate-600 px-2 text-xs font-semibold"
+            className="min-h-11 min-w-11 rounded-field border border-line px-2 text-xs font-semibold"
           >
             Undo
           </button>

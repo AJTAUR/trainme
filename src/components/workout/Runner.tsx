@@ -11,6 +11,7 @@ import {
   abandon, addSet, currentExerciseAt, editSet, finish, logSet, loggedSetCount, orderedExercises, pauseSession,
   resumeSession, setsFor, swapExercise, undoSet, type ExerciseInfo, type SetPatch,
 } from "@/lib/workout/session";
+import ScreenFrame from "@/components/shell/ScreenFrame";
 import { ExercisePanel } from "./ExercisePanel";
 import { FinishBar } from "./FinishBar";
 import { RestTimer } from "./RestTimer";
@@ -103,30 +104,52 @@ export function Runner({ workout, apply, storageFailed, wake, restDefaultSec, au
   };
 
   return (
-    <div className="space-y-4 pb-40">
-      <header className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="truncate text-xl font-semibold">{workout.templateName ?? "Workout"}</h1>
-          <SyncStatusChip />
+    <ScreenFrame
+      title={workout.templateName ?? "Workout"}
+      bottom={
+        <div className="space-y-3">
+          {rest && (
+            <RestTimer
+              endsAt={rest.endsAt}
+              onAdjust={(d) => setRest((r) => (r ? adjust(r, d, Date.now()) : r))}
+              onSkip={() => setRest(null)}
+            />
+          )}
+          <FinishBar
+            startedAt={Date.parse(workout.session.startedAt)}
+            pausedMs={workout.session.pausedMs}
+            paused={paused}
+            pausedAt={paused && workout.pausedAt ? Date.parse(workout.pausedAt) : null}
+            loggedSets={loggedSetCount(workout)}
+            onPause={() => apply((w) => pauseSession(w, new Date()))}
+            onResume={() => apply((w) => resumeSession(w, new Date()))}
+            onFinish={() => end(finish)}
+            onDiscard={() => end(abandon)}
+          />
         </div>
-        {wake.held && <p className="text-xs text-emerald-400">Screen stays on</p>}
+      }
+    >
+    <div className="space-y-4 px-4 py-3">
+      <header className="space-y-2">
+        <div className="flex justify-end"><SyncStatusChip /></div>
+        {wake.held && <p className="text-xs text-success">Screen stays on</p>}
         {wake.warning && (
           <button
             type="button"
             onClick={wake.retry}
-            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg bg-amber-900 px-3 text-left text-sm text-amber-50"
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-field bg-rest px-3 text-left text-sm text-warn"
           >
             <span>{wake.warning}</span>
             <span className="font-semibold underline">Tap to keep screen on</span>
           </button>
         )}
         {templateNote && (
-          <p role={templateNote.ok ? "status" : "alert"} className={`rounded-lg p-3 text-sm ${templateNote.ok ? "bg-slate-800 text-slate-200" : "bg-red-900 text-red-50"}`}>
+          <p role={templateNote.ok ? "status" : "alert"} className={`rounded-field p-3 text-sm ${templateNote.ok ? "bg-chip text-ink" : "bg-danger-bg text-danger"}`}>
             {templateNote.text}
           </p>
         )}
         {storageFailed && (
-          <p role="alert" className="rounded-lg bg-red-900 p-3 text-sm font-semibold text-red-50">
+          <p role="alert" className="rounded-field bg-danger-bg p-3 text-sm font-semibold text-danger">
             Not saved on this phone — keep this screen open
           </p>
         )}
@@ -134,7 +157,7 @@ export function Runner({ workout, apply, storageFailed, wake, restDefaultSec, au
 
       {exercises.map((e) => (currentExerciseAt(workout, e.position)?.id !== e.id ? (
         // An exercise swapped out after some sets: its done sets stay on it, shown compactly.
-        <p key={e.id} className="rounded-lg bg-slate-800 px-3 py-2 text-sm text-slate-300">
+        <p key={e.id} className="rounded-field bg-chip px-3 py-2 text-sm text-muted">
           {e.snapshot.name} — {doneLabel(setsFor(workout, e.id).filter((s) => s.completedAt).length)}
         </p>
       ) : (
@@ -151,26 +174,6 @@ export function Runner({ workout, apply, storageFailed, wake, restDefaultSec, au
         />
       )))}
 
-      {rest && (
-        <RestTimer
-          endsAt={rest.endsAt}
-          onAdjust={(d) => setRest((r) => (r ? adjust(r, d, Date.now()) : r))}
-          onSkip={() => setRest(null)}
-        />
-      )}
-
-      <FinishBar
-        startedAt={Date.parse(workout.session.startedAt)}
-        pausedMs={workout.session.pausedMs}
-        paused={paused}
-        pausedAt={paused && workout.pausedAt ? Date.parse(workout.pausedAt) : null}
-        loggedSets={loggedSetCount(workout)}
-        onPause={() => apply((w) => pauseSession(w, new Date()))}
-        onResume={() => apply((w) => resumeSession(w, new Date()))}
-        onFinish={() => end(finish)}
-        onDiscard={() => end(abandon)}
-      />
-
       {swapTarget && (
         <SwapSheet
           currentName={swapTarget.snapshot.name}
@@ -181,5 +184,6 @@ export function Runner({ workout, apply, storageFailed, wake, restDefaultSec, au
         />
       )}
     </div>
+    </ScreenFrame>
   );
 }

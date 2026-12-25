@@ -44,7 +44,7 @@ function storeRun(r: Run | null) {
   } catch { /* private mode: in-memory only */ }
 }
 
-const btn = "flex min-h-12 min-w-12 items-center justify-center rounded-xl px-3 text-base font-semibold";
+const btn = "flex min-h-12 min-w-12 items-center justify-center rounded-card px-3 text-base font-semibold";
 
 /**
  * Big countdown for the next timed set. Start primes audio (iOS needs a tap);
@@ -126,24 +126,24 @@ export function TimedSetTimer({ setId, setNumber, targetSec, label, onComplete }
   const left = run === null ? targetSec * 1000 : running ? remainingMs : run.remainingMs;
 
   return (
-    <div className="rounded-xl bg-slate-800 p-3">
-      <div className="text-center text-sm text-slate-400">Set {setNumber}{run && !running ? " · paused" : ""}</div>
+    <div className="rounded-card bg-chip p-3">
+      <div className="text-center text-sm text-muted">Set {setNumber}{run && !running ? " · paused" : ""}</div>
       <div aria-label={`Time left, set ${setNumber}`} aria-live="off" className="text-center text-7xl font-bold tabular-nums leading-tight">
         {formatRemaining(left)}
       </div>
       {run === null ? (
-        <button type="button" onClick={start} className={`${btn} mt-2 w-full bg-emerald-500 text-lg text-slate-900`}>
+        <button type="button" onClick={start} className={`${btn} mt-2 w-full bg-primary text-lg text-primary-ink`}>
           Start set {setNumber}
         </button>
       ) : (
         <div className="mt-2 grid grid-cols-4 gap-2">
-          <button type="button" onClick={() => adjust(-15)} className={`${btn} border border-slate-600`}>−15s</button>
-          <button type="button" onClick={running ? pause : resume} className={`${btn} bg-white text-slate-900`}>
+          <button type="button" onClick={() => adjust(-15)} className={`${btn} border border-line`}>−15s</button>
+          <button type="button" onClick={running ? pause : resume} className={`${btn} bg-primary text-primary-ink`}>
             {running ? "Pause" : "Resume"}
           </button>
-          <button type="button" onClick={() => adjust(15)} className={`${btn} border border-slate-600`}>+15s</button>
-          <button type="button" onClick={skip} className={`${btn} border border-slate-600`}>Skip</button>
-          <button type="button" onClick={cancel} className="col-span-4 min-h-11 text-sm text-slate-400 underline">
+          <button type="button" onClick={() => adjust(15)} className={`${btn} border border-line`}>+15s</button>
+          <button type="button" onClick={skip} className={`${btn} border border-line`}>Skip</button>
+          <button type="button" onClick={cancel} className="col-span-4 min-h-11 text-sm text-muted underline">
             Reset without logging
           </button>
         </div>

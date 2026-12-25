@@ -8,14 +8,14 @@ import { itemWithType, TRACKING_OPTIONS } from "@/lib/templateItemDefaults";
 
 const TYPES = TRACKING_OPTIONS;
 
-const btn = "min-h-11 min-w-11 rounded-lg border border-slate-600 text-lg disabled:opacity-40";
-const field = "min-h-11 w-20 rounded-lg border border-slate-600 bg-slate-800 px-2 text-center text-base";
+const btn = "min-h-11 min-w-11 rounded-field border border-line text-lg disabled:opacity-40";
+const field = "min-h-11 w-20 rounded-field border border-line bg-chip px-2 text-center text-base";
 
 function Stepper({ label, value, min, max, onChange }: { label: string; value: number | undefined; min: number; max: number; onChange: (v: number) => void }) {
   const v = value ?? min;
   return (
     <div className="flex items-center gap-1">
-      <span className="w-14 text-sm text-slate-400">{label}</span>
+      <span className="w-14 text-sm text-muted">{label}</span>
       <button type="button" aria-label={`Decrease ${label}`} className={btn} disabled={v <= min} onClick={() => onChange(v - 1)}>−</button>
       <input
         aria-label={label}
@@ -49,7 +49,7 @@ export function TemplateItemRow({ item, exercise, first, last, onChange, onMove,
   const showWeight = item.trackingType === "weighted_reps" || item.trackingType === "assisted";
   const showDuration = item.trackingType === "timed";
   return (
-    <li className="space-y-2 rounded-lg border border-slate-700 p-2">
+    <li className="space-y-2.5 rounded-card bg-surface p-3 shadow-soft">
       <div className="flex items-center gap-2">
         <ExerciseMedia
           exercise={exercise ?? { name, primaryMuscles: [], imageUrls: [], mediaUrl: null }}
@@ -58,7 +58,7 @@ export function TemplateItemRow({ item, exercise, first, last, onChange, onMove,
         <p className="min-w-0 flex-1 truncate font-medium">{name}</p>
         <button type="button" aria-label={`Move ${name} up`} className={btn} disabled={first} onClick={() => onMove(-1)}>↑</button>
         <button type="button" aria-label={`Move ${name} down`} className={btn} disabled={last} onClick={() => onMove(1)}>↓</button>
-        <button type="button" aria-label={`Remove ${name}`} className={`${btn} text-red-400`} onClick={onRemove}>✕</button>
+        <button type="button" aria-label={`Remove ${name}`} className={`${btn} text-danger`} onClick={onRemove}>✕</button>
       </div>
       <div role="group" aria-label="Tracking type" className="flex gap-1">
         {TYPES.map((t) => (
@@ -67,7 +67,7 @@ export function TemplateItemRow({ item, exercise, first, last, onChange, onMove,
             type="button"
             aria-pressed={item.trackingType === t.value}
             onClick={() => item.trackingType !== t.value && onChange(itemWithType(item.exerciseId, t.value, item.unit, item.sets))}
-            className={`min-h-11 flex-1 rounded-lg border text-sm ${item.trackingType === t.value ? "border-white bg-white text-slate-900" : "border-slate-600"}`}
+            className={`min-h-11 flex-1 rounded-field border text-sm ${item.trackingType === t.value ? "border-primary bg-primary text-primary-ink" : "border-line"}`}
           >
             {t.label}
           </button>
@@ -78,7 +78,7 @@ export function TemplateItemRow({ item, exercise, first, last, onChange, onMove,
       {showDuration && <Stepper label="Secs" value={item.durationSec} min={1} max={7200} onChange={(durationSec) => set({ durationSec })} />}
       {showWeight && (
         <div className="flex items-center gap-1">
-          <span className="w-14 text-sm text-slate-400">Weight</span>
+          <span className="w-14 text-sm text-muted">Weight</span>
           <input
             key={item.trackingType}
             aria-label="Weight"
@@ -92,7 +92,7 @@ export function TemplateItemRow({ item, exercise, first, last, onChange, onMove,
             }}
             className={field}
           />
-          <span className="text-sm text-slate-400">{item.unit}</span>
+          <span className="text-sm text-muted">{item.unit}</span>
         </div>
       )}
     </li>

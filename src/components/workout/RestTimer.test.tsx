@@ -19,8 +19,10 @@ describe("RestTimer", () => {
     expect(beep).toHaveBeenCalledTimes(1);
   });
 
-  it("sits above the Finish bar (3rem up, 4.5rem + 1px tall: its top is at 7.5rem + 1px)", () => {
+  it("is an in-flow card: the ScreenFrame bottom bar positions it above the Finish bar", () => {
     render(<RestTimer endsAt={Date.now() + 60_000} onAdjust={() => {}} onSkip={() => {}} />);
-    expect(screen.getByLabelText("Rest timer").className).toContain("bottom-[calc(8.25rem+env(safe-area-inset-bottom))]");
+    const cls = screen.getByLabelText("Rest timer").className;
+    expect(cls).not.toContain("fixed");
+    expect(cls).not.toContain("env(safe-area-inset");
   });
 });

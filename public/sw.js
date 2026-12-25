@@ -138,13 +138,13 @@ async function clearPages() {
 function offlineResponse() {
   const body = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark"><title>TrainMe: offline</title>
-<style>html,body{margin:0;min-height:100%;background:#0f172a;color:#f1f5f9;font:16px/1.5 -apple-system,system-ui,sans-serif}
+<meta name="color-scheme" content="light"><meta name="theme-color" content="#F3F5F7"><title>TrainMe: offline</title>
+<style>html,body{margin:0;min-height:100%;background:#F3F5F7;color:#101828;font:16px/1.5 -apple-system,system-ui,sans-serif}
 main{max-width:28rem;margin:0 auto;padding:max(2rem,env(safe-area-inset-top)) 1.5rem 2rem}
 nav{display:grid;gap:.75rem;margin-top:1.5rem}
-button,a{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:2.75rem;padding:0 1.25rem;border-radius:.5rem;font:600 1rem system-ui,sans-serif;text-decoration:none}
-button{border:1px solid #475569;background:transparent;color:#f1f5f9}
-a{border:1px solid #475569;color:#f1f5f9}a.primary{border:0;background:#fff;color:#0f172a}</style>
+button,a{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:2.75rem;padding:0 1.25rem;border-radius:14px;font:600 1rem system-ui,sans-serif;text-decoration:none}
+button{border:1px solid #E4E7EC;background:#fff;color:#101828}
+a{border:1px solid #E4E7EC;background:#fff;color:#101828}a.primary{border:0;background:#0E4F55;color:#fff}</style>
 </head><body><main><h1>TrainMe</h1><p>${OFFLINE_TEXT}</p>
 <nav><button type="button" onclick="location.reload()">Reload</button>
 <a class="primary" href="/workout">Back to your workout</a><a href="/">Home</a></nav></main></body></html>`;

@@ -31,19 +31,19 @@ export function SwapSheet({ currentName, currentType, canUpdateTemplate, onPick,
             type="button"
             aria-pressed={trackingType === t.value}
             onClick={() => setTrackingType(t.value)}
-            className={`min-h-11 flex-1 rounded-lg border text-sm ${trackingType === t.value ? "border-white bg-white text-slate-900" : "border-slate-600 text-slate-200"}`}
+            className={`min-h-11 flex-1 rounded-field border text-sm ${trackingType === t.value ? "border-primary bg-primary text-primary-ink" : "border-line text-ink"}`}
           >
             {t.label}
           </button>
         ))}
       </div>
       {canUpdateTemplate && (
-        <label className="flex min-h-11 items-center gap-3 text-sm text-slate-200">
+        <label className="flex min-h-11 items-center gap-3 text-sm text-ink">
           <input
             type="checkbox"
             checked={updateTemplate}
             onChange={(e) => setUpdateTemplate(e.target.checked)}
-            className="h-5 w-5 accent-emerald-500"
+            className="h-5 w-5 accent-primary"
           />
           Also change this exercise in my saved workout
         </label>

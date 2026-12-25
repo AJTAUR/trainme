@@ -7,7 +7,7 @@ const DENIED_TEXT =
 const IOS_INSTALL_TEXT = "Add TrainMe to your Home Screen first (Share -> Add to Home Screen), then turn on alerts.";
 const UNSUPPORTED_TEXT = "This browser doesn't support alerts. Timed sets still work with the in-app sound.";
 
-const btn = "min-h-11 rounded-lg border border-slate-600 px-4 text-sm font-semibold disabled:opacity-50";
+const btn = "min-h-11 rounded-field border border-line px-4 text-sm font-semibold disabled:opacity-50";
 
 function isIos(): boolean {
   const ua = navigator.userAgent;
@@ -120,10 +120,10 @@ export function EnableNotifications({ vapidPublicKey = process.env.NEXT_PUBLIC_V
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-slate-300">Get an alert on your lock screen when a timed set ends.</p>
+      <p className="text-sm text-muted">Get an alert on your lock screen when a timed set ends.</p>
       <p className="text-sm font-semibold">{on ? "Alerts on" : "Alerts off"}</p>
-      {error && <p role="alert" className="rounded-lg bg-red-900 p-3 text-sm text-red-50">{error}</p>}
-      {message && <p role="status" className="rounded-lg bg-slate-800 p-3 text-sm">{message}</p>}
+      {error && <p role="alert" className="rounded-field bg-danger-bg p-3 text-sm text-danger">{error}</p>}
+      {message && <p role="status" className="rounded-field bg-chip p-3 text-sm">{message}</p>}
       <div className="grid grid-cols-2 gap-2">
         {on ? (
           <button type="button" className={btn} disabled={busy} onClick={() => void turnOff()}>Turn off</button>

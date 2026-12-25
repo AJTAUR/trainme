@@ -8,6 +8,7 @@ import { ChangePassword } from "@/components/settings/ChangePassword";
 import { useSyncStatus } from "@/components/SyncProvider";
 import { deviceTimeZone, useSettings, type Settings } from "@/hooks/useSettings";
 import { clearOfflineShell } from "@/lib/swWarm";
+import PageHeader from "@/components/shell/PageHeader";
 
 const UNIT_WARNING =
   "Saved workout weights will be converted and rounded (for example 20 lb becomes 10 kg). Switching back may not return the original numbers. Past workouts keep the unit they were logged in.";
@@ -18,14 +19,14 @@ const COMMON_ZONES = [
   "Africa/Johannesburg", "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland",
 ];
 
-const card = "rounded-2xl border border-slate-700 p-4";
-const btn = "min-h-11 rounded-lg border border-slate-600 px-4 text-sm font-semibold";
-const linkRow = "flex min-h-11 items-center rounded-lg border border-slate-700 px-3";
+const card = "rounded-card bg-surface shadow-soft p-4";
+const btn = "min-h-11 rounded-field border border-line px-4 text-sm font-semibold";
+const linkRow = "flex min-h-11 items-center rounded-field border border-line px-3";
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className={card}>
-      <h2 className="mb-3 text-base font-semibold">{title}</h2>
+      <h2 className="mb-3 text-[17px] font-semibold">{title}</h2>
       <div className="space-y-3">{children}</div>
     </section>
   );
@@ -68,15 +69,16 @@ export function SettingsScreen({ lockSha }: { lockSha: string }) {
     router.replace("/login");
   }
 
-  if (!settings) return <p className="text-slate-400">Loading…</p>;
+  if (!settings) return <><PageHeader title="Settings" backHref="/" /><p className="px-5 text-muted">Loading…</p></>;
   const tz = tzDraft ?? settings.timezone;
   const tzChanged = tzDraft !== null && tzDraft !== settings.timezone;
 
   return (
-    <div className="space-y-4 pb-8">
-      <h1 className="text-xl font-semibold">Settings</h1>
-      {error && <p role="alert" className="rounded-lg bg-red-900 p-3 text-sm text-red-50">{error}</p>}
-      {message && <p role="status" className="rounded-lg bg-slate-800 p-3 text-sm">{message}</p>}
+    <>
+    <PageHeader title="Settings" backHref="/" />
+    <div className="space-y-4 px-4 pb-4">
+      {error && <p role="alert" className="rounded-field bg-danger-bg p-3 text-sm text-danger">{error}</p>}
+      {message && <p role="status" className="rounded-field bg-chip p-3 text-sm">{message}</p>}
 
       <Card title="Units">
         <div role="radiogroup" aria-label="Weight unit" className="grid grid-cols-2 gap-2">
@@ -84,20 +86,20 @@ export function SettingsScreen({ lockSha }: { lockSha: string }) {
             <button
               key={u} type="button" role="radio" aria-checked={settings.units === u} disabled={busy}
               onClick={() => { if (u !== settings.units) setPendingUnit(u); }}
-              className={`min-h-11 rounded-lg border font-semibold ${settings.units === u ? "border-emerald-400 bg-emerald-500 text-slate-900" : "border-slate-600"}`}
+              className={`min-h-11 rounded-field border font-semibold ${settings.units === u ? "border-primary bg-primary text-primary-ink" : "border-line"}`}
             >
               {u}
             </button>
           ))}
         </div>
         {pendingUnit && (
-          <div role="alertdialog" aria-label="Confirm unit change" className="space-y-3 rounded-lg border border-amber-500 bg-slate-800 p-3">
+          <div role="alertdialog" aria-label="Confirm unit change" className="space-y-3 rounded-field border border-flame bg-rest p-3">
             <p className="text-sm">{UNIT_WARNING}</p>
             <div className="grid grid-cols-2 gap-2">
               <button type="button" className={btn} onClick={() => setPendingUnit(null)}>Cancel</button>
               <button
                 type="button" disabled={busy}
-                className="min-h-11 rounded-lg bg-amber-400 px-4 text-sm font-bold text-slate-900"
+                className="min-h-11 rounded-field bg-flame px-4 text-sm font-bold text-white"
                 onClick={async () => { const u = pendingUnit; if (await save({ units: u })) setPendingUnit(null); }}
               >
                 Convert and switch to {pendingUnit}
@@ -113,7 +115,7 @@ export function SettingsScreen({ lockSha }: { lockSha: string }) {
           <button
             type="button" role="switch" aria-checked={settings.autoRest} aria-label="Auto rest" disabled={busy}
             onClick={() => void save({ autoRest: !settings.autoRest })}
-            className={`min-h-11 min-w-16 rounded-full border px-4 font-semibold ${settings.autoRest ? "border-emerald-400 bg-emerald-500 text-slate-900" : "border-slate-600"}`}
+            className={`min-h-11 min-w-16 rounded-full border px-4 font-semibold ${settings.autoRest ? "border-primary bg-primary text-primary-ink" : "border-line"}`}
           >
             {settings.autoRest ? "On" : "Off"}
           </button>
@@ -131,13 +133,13 @@ export function SettingsScreen({ lockSha }: { lockSha: string }) {
       </Card>
 
       <Card title="Timezone">
-        <label className="block text-sm text-slate-300" htmlFor="tz">Time zone</label>
+        <label className="block text-sm text-muted" htmlFor="tz">Time zone</label>
         <input
           id="tz" list="tz-list" value={tz} onChange={(e) => setTzDraft(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false}
-          className="min-h-11 w-full rounded-lg border border-slate-600 bg-slate-800 px-3"
+          className="min-h-11 w-full rounded-field border border-line bg-chip px-3"
         />
         <datalist id="tz-list">{COMMON_ZONES.map((z) => <option key={z} value={z} />)}</datalist>
-        {tzChanged && <p className="text-sm text-amber-300">{TZ_WARNING}</p>}
+        {tzChanged && <p className="text-sm text-warn">{TZ_WARNING}</p>}
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className={btn} onClick={() => setTzDraft(deviceTimeZone())}>Use device time zone</button>
           <button
@@ -175,16 +177,17 @@ export function SettingsScreen({ lockSha }: { lockSha: string }) {
       </Card>
 
       <Card title="Credits">
-        <p className="text-sm text-slate-300">
+        <p className="text-sm text-muted">
           Exercise data: free-exercise-db (public domain, Unlicense), pinned to the commit in exercise-db.lock.json
         </p>
-        <code className="block break-all text-xs text-slate-400">{lockSha}</code>
+        <code className="block break-all text-xs text-muted">{lockSha}</code>
       </Card>
 
       <Card title="Account">
         <ChangePassword ownerEmail={ownerEmail} />
-        <button type="button" onClick={() => void logout()} className="min-h-11 w-full rounded-lg border border-red-500 font-semibold text-red-400">Log out</button>
+        <button type="button" onClick={() => void logout()} className="min-h-11 w-full rounded-field border border-danger font-semibold text-danger">Log out</button>
       </Card>
     </div>
+    </>
   );
 }

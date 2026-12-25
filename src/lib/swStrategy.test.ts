@@ -395,7 +395,7 @@ describe("public/sw.js messages from the page", () => {
 });
 
 describe("public/sw.js offline page", () => {
-  it("(viii) offline with nothing cached answers a small dark HTML page with Reload, and never caches it", async () => {
+  it("(viii) offline with nothing cached answers a small light HTML page with Reload, and never caches it", async () => {
     const sw = loadServiceWorker(async () => { throw new TypeError("Failed to fetch"); });
     const res = await dispatchFetch(sw, req("/workout", "navigate"));
     expect(res!.status).toBe(200);
@@ -407,7 +407,8 @@ describe("public/sw.js offline page", () => {
     expect(body).toMatch(/<a [^>]*href="\/workout"[^>]*>Back to your workout<\/a>/);
     expect(body).toMatch(/<a [^>]*href="\/"[^>]*>Home<\/a>/);
     expect(body).toMatch(/min-height:\s*2\.75rem/); // 44px tap targets
-    expect(body).toMatch(/background:\s*#0f172a/);
+    expect(body).toMatch(/background:\s*#F3F5F7/i);
+    expect(body).toContain('content="light"');
     expect(sw.OFFLINE_TEXT).toBe("Can't reach TrainMe (no signal, or the server is down). Your workout is saved on this phone. Your workout screen works offline; other screens need signal.");
     expect([...(sw.pageCache()?.store.keys() ?? [])]).toEqual([]);
   });
