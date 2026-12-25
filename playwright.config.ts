@@ -23,6 +23,7 @@ export default defineConfig({
   projects: [
     { name: "smoke", testMatch: "smoke.spec.ts" },
     { name: "layout", testMatch: "layout.spec.ts", dependencies: ["smoke"] },
+    { name: "week", testMatch: "week.spec.ts", dependencies: ["smoke"] },
   ],
   use: {
     baseURL,

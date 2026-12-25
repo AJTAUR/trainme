@@ -34,10 +34,10 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 
-  /* Floating tab bar: 56px icon pill, 8px above the bottom safe area. Scroll content clears it. */
+  /* Docked tab bar: 56px of icons above the bottom safe area. Scroll content clears it. */
   --tabbar-height: 56px;
-  --tabbar-gap: 8px;
-  --tabbar-space: calc(var(--safe-bottom) + var(--tabbar-gap) + var(--tabbar-height) + 16px);
+  --tabbar-gap: 0px;
+  --tabbar-space: calc(var(--safe-bottom) + var(--tabbar-height) + 16px);
 }
 
 @theme inline {
@@ -88,8 +88,6 @@ body {
   inset: 0;
   max-width: 560px;
   margin-inline: auto;
-  height: 100vh;
-  height: 100dvh;
   display: flex;
   flex-direction: column;
   padding-left: var(--safe-left);
@@ -107,7 +105,18 @@ body {
   overscroll-behavior: contain;
 }
 
-/* Tab screens: bottom padding keeps the last item clear of the floating tab bar. */
+/* Week strip: three snap panels swiped horizontally; vertical drags still scroll the page. */
+.week-scroller {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.week-scroller::-webkit-scrollbar { display: none; }
+
+/* Tab screens: bottom padding keeps the last item clear of the docked tab bar. */
 .page-body.has-tabbar {
   padding-bottom: var(--tabbar-space);
 }

@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSyncStatus } from "@/components/SyncProvider";
 import { SyncStatusChip } from "@/components/workout/SyncStatusChip";
-import { CalendarIcon, CheckIcon, ChevronRightIcon, DumbbellIcon, FlameIcon, SettingsIcon } from "@/components/icons";
+import { CalendarIcon, CheckIcon, ChevronRightIcon, CloseIcon, DumbbellIcon, FlameIcon, SettingsIcon } from "@/components/icons";
 import { useSettings } from "@/hooks/useSettings";
 import StreakCard, { type StreakData } from "@/components/StreakCard";
 import WeekStrip from "@/components/WeekStrip";
 import WeeklyDaysEditor from "./WeeklyDaysEditor";
 import { addDays, isScheduled, localDate, type Override, type ScheduleVersion } from "@/lib/schedule";
 import { completedDates, dayState } from "@/lib/home/dayState";
+import { addWeeks, longDateLabel, monthsBetween, weekStart as weekStartOf } from "@/lib/home/week";
 import { formatDuration } from "@/lib/timer";
 
 type Schedule = { versions: ScheduleVersion[]; overrides: Override[]; today: string; timezone: string };
@@ -20,6 +21,7 @@ type SessionRow = {
 type TemplateLite = { id: string; name: string; count: number };
 type Data = { schedule: Schedule; streak: StreakData; sessions: SessionRow[]; templates: TemplateLite[] };
 
+const SESSION_PAGE = 30;
 const DEFAULT_GOAL = "Be able to be more flexible and light";
 
 const tzQuery = () => {
@@ -42,12 +44,18 @@ async function fetchAll(): Promise<Data | Error> {
     // Schedule first: it may create the settings row from the client tz; the rest read the stored one.
     const schedule = await getJson<Schedule>(`/api/schedule${tzQuery()}`);
     const [streak, sessions, templates] = await Promise.all([
-      getJson<StreakData>("/api/streak"), getJson<SessionRow[]>("/api/sessions?limit=30"), getJson<{ id: string; name?: string; items?: unknown[] }[]>("/api/templates"),
+      getJson<StreakData>("/api/streak"), getJson<SessionRow[]>(`/api/sessions?limit=${SESSION_PAGE}`), getJson<{ id: string; name?: string; items?: unknown[] }[]>("/api/templates"),
     ]);
     return { schedule, streak, sessions, templates: templates.map((t) => ({ id: t.id, name: t.name ?? "Workout", count: t.items?.length ?? 0 })) };
   } catch (e) {
     return e instanceof Error ? e : new Error("Could not load");
   }
+}
+
+/** First local date NOT guaranteed to be in the recent-sessions list ("" when the list holds every session). */
+function coverageStart(sessions: SessionRow[]): string {
+  if (sessions.length < SESSION_PAGE) return "";
+  return sessions.map((x) => localDate(x.startedAt, x.timezone)).reduce((a, b) => (b < a ? b : a));
 }
 
 export default function HomeScreen() {
@@ -57,6 +65,12 @@ export default function HomeScreen() {
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const { ownerEmail } = useSettings();
+  // null = follow "today" (so the screen stays right across midnight); a date once the user picks one.
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [weekOverride, setWeekOverride] = useState<string | null>(null);
+  // Completed local dates per YYYY-MM, for weeks older than the recent-sessions window.
+  const [cal, setCal] = useState<Record<string, string[]>>({});
+  const calInflight = useRef(new Set<string>());
 
   const apply = useCallback((d: Data | Error) => {
     if (d instanceof Error) setLoadError(d.message);
@@ -85,6 +99,26 @@ export default function HomeScreen() {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [load]);
+  // Weeks beyond the recent-sessions window get their done-days from the per-month calendar endpoint.
+  const todayNow = data?.schedule.today ?? null;
+  const sessionsNow = data?.sessions ?? null;
+  const visibleWeek = weekOverride ?? (todayNow ? weekStartOf(todayNow) : null);
+  const coveredFrom = sessionsNow === null ? null : coverageStart(sessionsNow);
+  useEffect(() => {
+    if (!visibleWeek || coveredFrom === null) return;
+    for (const m of monthsBetween(addWeeks(visibleWeek, -1), addDays(addWeeks(visibleWeek, 1), 6))) {
+      if (`${m}-01` > coveredFrom || calInflight.current.has(m)) continue;
+      calInflight.current.add(m);
+      void fetch(`/api/sessions/calendar?month=${m}`)
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error("calendar"))))
+        .then((b: { completed?: unknown }) => {
+          if (Array.isArray(b.completed)) setCal((c) => ({ ...c, [m]: b.completed as string[] }));
+        })
+        .catch(() => undefined)
+        .finally(() => { calInflight.current.delete(m); });
+    }
+  }, [visibleWeek, coveredFrom]);
+
   const showSync = (pending ?? 0) > 0 || (dead ?? 0) > 0;
 
   const mutate = useCallback(async (bodies: unknown[]) => {
@@ -132,14 +166,25 @@ export default function HomeScreen() {
   const { schedule, streak, sessions, templates } = data;
   const { today, versions, overrides } = schedule;
   const credited = completedDates(sessions);
+  for (const dates of Object.values(cal)) for (const d of dates) credited.add(d);
+  const selected = selectedDate ?? today;
+  const isToday = selected === today;
+  const isPast = selected < today;
+  const currentWeekStart = weekStartOf(today);
+  const shownWeek = weekOverride ?? currentWeekStart;
+  const coverage = coverageStart(sessions);
+  const pendingDay = (d: string) => d <= coverage && cal[d.slice(0, 7)] === undefined;
   const firstRun = versions.length === 0;
   const startHref = templates.length === 1 ? `/workout?start=${templates[0].id}` : "/workout";
-  const todayScheduled = isScheduled(today, versions, overrides);
-  const doneToday = credited.has(today);
+  const selScheduled = isScheduled(selected, versions, overrides);
+  const selDone = credited.has(selected);
+  const selSessions = sessions.filter((x) => x.status === "completed" && localDate(x.startedAt, x.timezone) === selected);
   const currentWeekdays = [...(versions.length ? versions.reduce((a, b) => (b.effectiveFrom > a.effectiveFrom ? b : a)) : { weekdays: [] }).weekdays];
   const lastDone = sessions.find((s) => s.status === "completed");
   const stateOf = (d: string) => dayState(d, today, versions, overrides, credited);
   const toggleDay = (d: string) => void mutate([{ override: { date: d, scheduled: !isScheduled(d, versions, overrides) } }]);
+  const selectDay = (d: string) => { setSelectedDate(d); setPicking(false); setError(null); };
+  const jumpToToday = () => { setWeekOverride(null); selectDay(today); };
   const moveTo = (d: string) => void mutate([{ move: { from: today, to: d } }]);
   const workoutName = templates.length === 1 ? templates[0].name : "Your workout";
   const workoutMeta = templates.length === 1
@@ -171,45 +216,71 @@ export default function HomeScreen() {
           <p className="mt-0.5 text-[17px] font-semibold leading-snug">{DEFAULT_GOAL}</p>
         </section>
 
-        <div className="flex items-center justify-between px-5">
-          <h2 className="text-[28px] font-bold leading-9 tracking-tight">Today</h2>
-          <Link href="/progress" aria-label="Open calendar" className="flex h-11 w-11 items-center justify-center rounded-full bg-surface text-ink shadow-soft">
+        <div className="flex items-center justify-between gap-3 px-5">
+          <h2 className={`min-w-0 truncate font-bold leading-9 tracking-tight ${isToday ? "text-[28px]" : "text-[22px]"}`}>{isToday ? "Today" : longDateLabel(selected)}</h2>
+          <Link href="/progress" aria-label="Open calendar" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface text-ink shadow-soft">
             <CalendarIcon size={22} />
           </Link>
         </div>
 
-        <WeekStrip today={today} stateOf={stateOf} onToggle={toggleDay} busy={busy} />
+        <WeekStrip
+          today={today} weekStart={shownWeek} onWeekChange={(w) => setWeekOverride(w === currentWeekStart ? null : w)}
+          selected={selected} onSelect={selectDay} stateOf={stateOf} pending={pendingDay}
+          currentWeekStart={currentWeekStart} onJumpToToday={jumpToToday}
+        />
 
-        <section aria-label="Today" className="space-y-3 px-4">
-          <h2 className="px-1 text-[13px] font-semibold uppercase tracking-wide text-muted">To Do</h2>
+        <section aria-label={isToday ? "Today" : longDateLabel(selected)} className="space-y-3 px-4">
+          <h2 className="px-1 text-[13px] font-semibold uppercase tracking-wide text-muted">{isPast ? "Workout" : "To Do"}</h2>
           {showSync && <SyncStatusChip pendingLabel="Workout saved on this phone, syncing…" />}
-          {doneToday ? (
-            <div className="flex items-center gap-3 rounded-card bg-success/10 p-4 text-success">
-              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-success text-white"><CheckIcon size={22} weight="bold" /></span>
-              <p className="text-lg font-bold">Workout done</p>
+          {selDone ? (
+            <div className="rounded-card bg-success/10 p-4 text-success">
+              <div className="flex items-center gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-success text-white"><CheckIcon size={22} weight="bold" /></span>
+                <div className="min-w-0">
+                  <p className="text-lg font-bold">{selScheduled ? "Workout done" : "Bonus workout done"}</p>
+                  {selSessions[0] && (
+                    <p className="text-sm opacity-80">
+                      {selSessions[0].durationMs === null ? "—" : formatDuration(selSessions[0].durationMs)} · {selSessions[0].setCount} sets
+                    </p>
+                  )}
+                </div>
+              </div>
+              {selSessions[0]?.exerciseNames.length ? <p className="mt-2 text-sm opacity-80">{selSessions[0].exerciseNames.join(", ")}</p> : null}
             </div>
-          ) : todayScheduled ? (
+          ) : selScheduled && isPast ? (
+            <div className="flex items-center gap-3 rounded-card bg-danger-bg p-4 text-danger">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-danger text-white"><CloseIcon size={18} weight="bold" /></span>
+              <div>
+                <p className="text-lg font-bold">Missed</p>
+                <p className="text-sm opacity-80">{workoutName} was planned but not logged.</p>
+              </div>
+            </div>
+          ) : selScheduled ? (
             <>
               <div className="rounded-card bg-surface p-4 shadow-soft">
                 <div className="flex items-center gap-3">
                   <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-field bg-primary/10 text-primary"><DumbbellIcon size={24} /></span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[17px] font-semibold">{workoutName}</p>
-                    <p className="text-sm text-muted">{workoutMeta}</p>
+                    <p className="text-sm text-muted">{isToday ? workoutMeta : `Planned · ${workoutMeta}`}</p>
                   </div>
                   <ChevronRightIcon size={20} className="text-muted" />
                 </div>
-                <Link href={startHref} className="mt-4 flex min-h-12 w-full items-center justify-center rounded-field bg-primary text-base font-semibold text-primary-ink">
-                  Start workout
-                </Link>
+                {isToday && (
+                  <Link href={startHref} className="mt-4 flex min-h-12 w-full items-center justify-center rounded-field bg-primary text-base font-semibold text-primary-ink">
+                    Start workout
+                  </Link>
+                )}
               </div>
-              <button
-                type="button" onClick={() => setPicking((p) => !p)}
-                className="flex min-h-11 w-full items-center justify-center rounded-full bg-surface text-[15px] font-semibold shadow-soft"
-              >
-                Move today&apos;s workout
-              </button>
-              {picking && (
+              {isToday && (
+                <button
+                  type="button" onClick={() => setPicking((p) => !p)}
+                  className="flex min-h-11 w-full items-center justify-center rounded-full bg-surface text-[15px] font-semibold shadow-soft"
+                >
+                  Move today&apos;s workout
+                </button>
+              )}
+              {isToday && picking && (
                 <div className="grid grid-cols-4 gap-2" role="group" aria-label="Move to">
                   {Array.from({ length: 7 }, (_, i) => addDays(today, i + 1)).map((d) => (
                     <button
@@ -228,9 +299,19 @@ export default function HomeScreen() {
           ) : (
             <div className="rounded-card bg-surface p-5 text-center shadow-soft">
               <p className="text-xl font-bold">Rest day</p>
-              <p className="mt-1 text-[15px] text-muted">No workouts scheduled today. Take time to rest and recharge.</p>
-              <Link href={startHref} className="mt-4 flex min-h-12 items-center justify-center rounded-field bg-chip font-semibold">Train anyway (bonus)</Link>
+              <p className="mt-1 text-[15px] text-muted">
+                {isPast ? "Nothing was planned this day." : isToday ? "No workouts scheduled today. Take time to rest and recharge." : "Nothing planned yet."}
+              </p>
+              {isToday && <Link href={startHref} className="mt-4 flex min-h-12 items-center justify-center rounded-field bg-chip font-semibold">Train anyway (bonus)</Link>}
             </div>
+          )}
+          {!isPast && !selDone && (
+            <button
+              type="button" onClick={() => toggleDay(selected)} disabled={busy}
+              className="flex min-h-11 w-full items-center justify-center rounded-full bg-surface text-[15px] font-semibold shadow-soft disabled:opacity-50"
+            >
+              {selScheduled ? "Unplan this day" : "Plan this day"}
+            </button>
           )}
           {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         </section>

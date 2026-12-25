@@ -6,8 +6,8 @@ import { E2E_EMAIL, E2E_PASSWORD } from "./fixtures";
 // Simulated iPhone safe areas (Dynamic Island + home indicator), set through the shell's CSS variables.
 const SAFE_TOP = 59;
 const SAFE_BOTTOM = 34;
-const TAB_MARGIN = 8;
-const SHOTS = process.env.SHOTS_DIR || "/tmp/claude-0/s/296549502383/scratchpad/phase1-shots";
+const TAB_ICONS = 56; // docked bar: 56px of icons above the safe-area strip
+const SHOTS = process.env.SHOTS_DIR || "/tmp/claude-0/s/296549502383/scratchpad/phase1b-shots";
 
 const VIEWPORTS = [
   { width: 390, height: 844 },
@@ -95,14 +95,18 @@ test.describe("layout with simulated iPhone safe areas", () => {
           if (r.tabs) {
             await expect(nav).toBeVisible();
             const box = (await nav.boundingBox())!;
-            // Tab bar fully inside the viewport, clear of the home-indicator zone, ~56px tall, icon-only.
-            expect(box.x).toBeGreaterThanOrEqual(0);
-            expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
+            // Docked: full width, flush with the bottom edge, 56px of icons + the home-indicator strip.
+            expect(box.x).toBeCloseTo(0, 0);
+            expect(box.width).toBeCloseTo(vp.width, 0);
             expect(box.y).toBeGreaterThanOrEqual(0);
-            expect(vp.height - (box.y + box.height), `${r.name}: gap below the tab bar`).toBeGreaterThanOrEqual(SAFE_BOTTOM + TAB_MARGIN - 0.5);
-            expect(box.height).toBeGreaterThanOrEqual(54);
-            expect(box.height).toBeLessThanOrEqual(58);
-            expect(box.width).toBeLessThanOrEqual(320);
+            expect(vp.height - (box.y + box.height), `${r.name}: gap below the tab bar`).toBeCloseTo(0, 0);
+            expect(box.height, `${r.name}: bar height`).toBeCloseTo(TAB_ICONS + SAFE_BOTTOM, 0);
+            // .app fills the real window (no dvh shortfall) and the bar sits on its bottom edge.
+            const app = await page.evaluate(() => document.querySelector(".app")!.getBoundingClientRect().bottom - window.innerHeight);
+            expect(app, `${r.name}: .app bottom vs window.innerHeight`).toBeCloseTo(0, 0);
+            // Icons stay above the safe-area strip.
+            const iconBottom = await page.evaluate(() => Math.max(...[...document.querySelectorAll('nav[aria-label="Primary"] svg')].map((v) => v.getBoundingClientRect().bottom)));
+            expect(vp.height - iconBottom, `${r.name}: icons clear of the home indicator`).toBeGreaterThanOrEqual(SAFE_BOTTOM);
             for (const a of await nav.getByRole("link").all()) {
               const b = (await a.boundingBox())!;
               expect(b.height).toBeGreaterThanOrEqual(44);
