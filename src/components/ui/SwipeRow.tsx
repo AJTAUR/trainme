@@ -78,7 +78,7 @@ export default function SwipeRow({ children, open, onOpenChange, onLongPress, on
         aria-hidden={!open}
         onClick={() => { cb.current.onOpenChange(false); onAction(); }}
         className="absolute inset-y-0 right-0 flex items-center justify-center bg-danger text-[15px] font-semibold text-white"
-        style={{ width: OPEN_PX }}
+        style={{ width: OPEN_PX, visibility: offset === 0 ? "hidden" : "visible" }}
       >
         {actionLabel}
       </button>

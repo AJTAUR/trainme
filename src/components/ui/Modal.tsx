@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 /** Open modals, last = on top: only the top one reacts to the keyboard. */
 const stack: object[] = [];
@@ -54,7 +55,8 @@ export default function Modal({ title, onClose, variant = "center", role = "dial
   }, []);
 
   const sheet = variant === "sheet";
-  return (
+  // In a portal: a transformed ancestor (a swiped card) would otherwise become the "fixed" containing block.
+  return createPortal(
     <div
       className={`fixed inset-0 z-[70] mx-auto flex max-w-[560px] bg-ink/40 ${sheet ? "items-end" : "items-center justify-center px-6"}`}
       onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
@@ -73,6 +75,7 @@ export default function Modal({ title, onClose, variant = "center", role = "dial
         <h2 id={titleId} className={hideTitle ? "sr-only" : sheet ? "px-5 pt-5 text-[20px] font-bold" : "text-[20px] font-bold"}>{title}</h2>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

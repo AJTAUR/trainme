@@ -12,6 +12,7 @@ const TYPES = [
 ] as const;
 
 const icon = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink active:bg-chip disabled:opacity-30";
+const foot = "flex min-h-11 items-center justify-center gap-1.5 rounded-field text-[14px] font-semibold active:bg-chip disabled:opacity-30";
 const input = "h-11 w-full min-w-0 rounded-field border border-line bg-canvas px-2 text-center text-base tabular-nums";
 
 export type ItemActions = {
@@ -39,23 +40,16 @@ export default function ItemEditor({ item, summary, first, last, errors, actions
         <p className="min-w-0 flex-1 text-[16px] font-semibold leading-5">{item.name}</p>
         <button type="button" aria-label={`Swap ${item.name}`} title="Swap exercise" className={icon} onClick={a.onSwap}><SwapIcon size={22} /></button>
       </div>
-      <div className="flex items-center justify-between">
-        <div role="group" aria-label={`Type of ${item.name}`} className="flex gap-1">
-          {TYPES.map((t) => (
-            <button
-              key={t.value} type="button" aria-pressed={item.trackingType === t.value}
-              onClick={() => item.trackingType !== t.value && a.onTracking(t.value)}
-              className={`min-h-11 rounded-full px-3 text-[14px] font-semibold ${item.trackingType === t.value ? "bg-primary text-primary-ink" : "bg-chip text-ink"}`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-        <div className="flex">
-          <button type="button" aria-label={`Move ${item.name} up`} disabled={first} className={icon} onClick={() => a.onMove(-1)}><ArrowUpIcon size={20} /></button>
-          <button type="button" aria-label={`Move ${item.name} down`} disabled={last} className={icon} onClick={() => a.onMove(1)}><ArrowDownIcon size={20} /></button>
-          <button type="button" aria-label={`Remove ${item.name}`} className={`${icon} text-danger`} onClick={a.onRemove}><TrashIcon size={20} /></button>
-        </div>
+      <div role="group" aria-label={`Type of ${item.name}`} className="grid grid-cols-3 gap-1 rounded-field bg-chip p-1">
+        {TYPES.map((t) => (
+          <button
+            key={t.value} type="button" aria-pressed={item.trackingType === t.value}
+            onClick={() => item.trackingType !== t.value && a.onTracking(t.value)}
+            className={`min-h-11 rounded-[10px] text-[14px] font-semibold ${item.trackingType === t.value ? "bg-primary text-primary-ink shadow-soft" : "text-ink"}`}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
       <div>
@@ -95,6 +89,11 @@ export default function ItemEditor({ item, summary, first, last, errors, actions
         <input aria-label={`Note for ${item.name}`} value={item.note} onChange={(e) => a.onNote(e.target.value)} placeholder="Add a note" maxLength={500} className="min-h-11 w-full bg-transparent text-base placeholder:text-muted" />
       </label>
       {itemError && <p role="alert" className="text-[13px] text-danger">{itemError}</p>}
+      <div className="grid grid-cols-3 gap-1 border-t border-line pt-2">
+        <button type="button" aria-label={`Move ${item.name} up`} disabled={first} className={foot} onClick={() => a.onMove(-1)}><ArrowUpIcon size={18} /> Up</button>
+        <button type="button" aria-label={`Move ${item.name} down`} disabled={last} className={foot} onClick={() => a.onMove(1)}><ArrowDownIcon size={18} /> Down</button>
+        <button type="button" aria-label={`Remove ${item.name}`} className={`${foot} text-danger`} onClick={a.onRemove}><TrashIcon size={18} /> Remove</button>
+      </div>
     </li>
   );
 }

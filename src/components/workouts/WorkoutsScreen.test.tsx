@@ -23,6 +23,7 @@ function respond(url: string, method: string): Response {
       { date: "2026-12-29", scheduled: true, workouts: [] },
     ] });
   }
+  if (url.startsWith("/api/workouts?kind=main")) return Response.json([card("w3", "Mobility", { exerciseCount: 1 })]);
   if (url.startsWith("/api/workouts?kind=extra")) return Response.json([card("e1", "Core Extra")]);
   if (url.startsWith("/api/workouts?kind=backup")) return Response.json([]);
   if (url.startsWith("/api/sessions")) return Response.json([
@@ -47,7 +48,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-const surfaceOf = (name: string) => screen.getByText(name).closest("[data-row-surface]") as HTMLElement;
+const surfaceOf = (name: string) => screen.getAllByText(name)[0].closest("[data-row-surface]") as HTMLElement;
 const swipeLeft = (el: HTMLElement) => {
   fireEvent.pointerDown(el, { clientX: 300, clientY: 100, pointerId: 1, pointerType: "touch", button: 0 });
   fireEvent.pointerMove(el, { clientX: 200, clientY: 100, pointerId: 1, pointerType: "touch" });
@@ -64,7 +65,9 @@ describe("Workouts tabs and lists", () => {
     expect(screen.getByText("~30 mins · 6 exercises")).toBeInTheDocument();
     expect(within(screen.getAllByRole("list", { name: "Equipment" })[0]).getByText("Dumbbells")).toBeInTheDocument();
     expect(screen.getByText(/no workout picked/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Upper Body/ })).toHaveAttribute("href", "/workouts/w1");
+    expect(screen.getByRole("heading", { name: "All workouts" })).toBeInTheDocument();
+    expect(screen.getByText("Mobility")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /Upper Body/ })[0]).toHaveAttribute("href", "/workouts/w1");
   });
 
   it("shows skeletons first, then the list; header has New workout and the library", async () => {
@@ -168,7 +171,7 @@ describe("gestures on a card", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete Upper Body" }));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("update_required");
-    expect(screen.getByText("Upper Body")).toBeInTheDocument();
+    expect(screen.getAllByText("Upper Body")[0]).toBeInTheDocument();
   });
 
   it("only one row stays open", async () => {

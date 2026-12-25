@@ -7,7 +7,7 @@ import { E2E_EMAIL, E2E_PASSWORD } from "./fixtures";
 const SAFE_TOP = 59;
 const SAFE_BOTTOM = 34;
 const TAB_ICONS = 56; // docked bar: 56px of icons above the safe-area strip
-const SHOTS = process.env.SHOTS_DIR || "/tmp/claude-0/s/296549502383/scratchpad/phase1b-shots";
+const SHOTS = process.env.SHOTS_DIR || "/tmp/claude-0/s/296549502383/scratchpad/phase3-shots";
 
 const VIEWPORTS = [
   { width: 390, height: 844 },
@@ -48,6 +48,7 @@ const routes: Route[] = [
   { name: "library", path: "/library", tabs: true, shot: true },
   { name: "settings", path: "/settings", tabs: true, shot: true },
   { name: "login", path: "/login", tabs: false },
+  { name: "workout-preview", path: "", tabs: false, shot: true },
   { name: "template-builder", path: "", tabs: false },
 ];
 
@@ -62,7 +63,7 @@ test.describe("layout with simulated iPhone safe areas", () => {
       mkdirSync(SHOTS, { recursive: true });
 
       for (const r of routes) {
-        const url = r.name === "template-builder" ? `/templates/${templates[0].id}` : (r.path as string);
+        const url = r.name === "template-builder" ? `/templates/${templates[0].id}` : r.name === "workout-preview" ? `/workouts/${templates[0].id}` : (r.path as string);
         await test.step(`${r.name} @ ${vp.width}`, async () => {
           await page.goto(url);
           await page.waitForLoadState("networkidle");

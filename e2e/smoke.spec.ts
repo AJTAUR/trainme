@@ -20,35 +20,35 @@ test("log in, schedule, build a workout, train, finish, see history and streak",
   await expect(page.getByRole("heading", { name: "Weekly days" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
 
-  // 3. Create a template with a weighted and a timed exercise
-  await page.goto("/templates");
-  await expect(page.getByText("No workouts yet.")).toBeVisible();
-  await page.getByRole("link", { name: "New workout" }).click();
+  // 3. Create a workout (sections builder) with a weighted and a timed exercise
+  await page.goto("/workouts");
+  await page.getByRole("link", { name: /New workout/ }).click();
   await page.getByLabel("Workout name").fill("E2E Day");
 
   await page.getByRole("button", { name: "Add exercise" }).click();
   const picker = page.getByRole("dialog", { name: "Add exercise" });
   await picker.getByLabel("Search exercises").fill("Fixture Bench");
   await picker.getByRole("button", { name: /Fixture Bench Press/ }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: "Fixture Bench Press" })).toBeVisible();
+  await expect(page.getByRole("listitem", { name: "Fixture Bench Press" })).toBeVisible();
 
   await page.getByRole("button", { name: "Add exercise" }).click();
   await page.getByRole("dialog", { name: "Add exercise" }).getByLabel("Search exercises").fill("Fixture Plank");
   await page.getByRole("dialog", { name: "Add exercise" }).getByRole("button", { name: /Fixture Plank/ }).click();
   // Switch the second item (Plank) to a timed set.
-  const plankRow = page.getByRole("listitem").filter({ hasText: "Fixture Plank" });
+  const plankRow = page.getByRole("listitem", { name: "Fixture Plank" });
   await plankRow.getByRole("button", { name: "Timed" }).click();
   await expect(plankRow.getByRole("button", { name: "Timed" })).toHaveAttribute("aria-pressed", "true");
 
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Workouts" })).toBeVisible();
-  await expect(page.getByText("E2E Day")).toBeVisible();
-  await expect(page.getByText("2 exercises")).toBeVisible();
+  await expect(page.locator("[data-row-surface]").filter({ hasText: "E2E Day" }).first()).toBeVisible();
+  await expect(page.getByText(/2 exercises/).first()).toBeVisible();
 
-  // 4. Start from the Workout tab
-  await page.goto("/workout");
-  await expect(page.getByText("E2E Day")).toBeVisible();
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  // 4. Preview it, then start from the preview (sectioned workout through the existing runner)
+  await page.locator("[data-row-surface]").filter({ hasText: "E2E Day" }).first().click();
+  await expect(page.getByRole("heading", { name: "Workout preview" })).toBeVisible();
+  await expect(page.getByText("Fixture Bench Press").first()).toBeVisible();
+  await page.getByRole("link", { name: "Start Workout" }).click();
   await expect(page.getByRole("region", { name: "Fixture Bench Press" })).toBeVisible();
 
   // 5. Log a set

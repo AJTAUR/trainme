@@ -26,7 +26,7 @@ type TabId = (typeof WORKOUT_TABS)[number]["id"];
 
 type Done = { id: string; startedAt: string; timezone: string; durationMs: number | null; setCount: number; exerciseNames: string[]; status: string };
 type Data =
-  | { tab: "upcoming"; days: PlannedDay[] }
+  | { tab: "upcoming"; days: PlannedDay[]; saved: WorkoutCard[] }
   | { tab: "extras" | "backups"; cards: WorkoutCard[] }
   | { tab: "completed"; sessions: Done[] };
 
@@ -41,8 +41,11 @@ async function getJson<T>(url: string): Promise<T> {
 async function loadTab(tab: TabId): Promise<Data> {
   if (tab === "upcoming") {
     const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return "UTC"; } })();
-    const r = await getJson<{ days: PlannedDay[] }>(`/api/workouts/upcoming?days=14&tz=${encodeURIComponent(tz)}`);
-    return { tab, days: r.days };
+    const [r, saved] = await Promise.all([
+      getJson<{ days: PlannedDay[] }>(`/api/workouts/upcoming?days=14&tz=${encodeURIComponent(tz)}`),
+      getJson<WorkoutCard[]>("/api/workouts?kind=main"),
+    ]);
+    return { tab, days: r.days, saved };
   }
   if (tab === "completed") {
     const all = await getJson<Done[]>("/api/sessions?limit=50");
@@ -185,10 +188,11 @@ export default function WorkoutsScreen() {
     body = <Skeleton />;
   } else if (data.tab === "upcoming") {
     const today = data.days[0]?.date;
-    body = data.days.length === 0
-      ? <Empty title="Nothing planned" text="Pick your workout days on Today, or schedule a workout from its preview." />
+    body = data.days.length === 0 && data.saved.length === 0
+      ? <Empty title="No workouts yet" text="Build your first one and it shows up here." cta />
       : (
         <div className="space-y-5">
+          {data.days.length === 0 && <p className="rounded-card bg-surface p-4 text-[15px] text-muted shadow-soft">Nothing is planned for the next two weeks. Pick workout days on Today, or schedule a workout from its preview.</p>}
           {data.days.map((d) => (
             <section key={d.date} aria-label={longDateLabel(d.date)} className="space-y-2">
               <h3 className="px-1 text-[14px] font-semibold text-muted">{longDateLabel(d.date)}{d.date === today ? " · next up" : ""}</h3>
@@ -197,6 +201,12 @@ export default function WorkoutsScreen() {
                 : <ul className="space-y-3">{d.workouts.map((c) => row(c, `${d.date}:${c.id}`))}</ul>}
             </section>
           ))}
+          {data.saved.length > 0 && (
+            <section aria-label="All workouts" className="space-y-2">
+              <h3 className="px-1 text-[14px] font-semibold text-muted">All workouts</h3>
+              <ul className="space-y-3">{data.saved.map((c) => row(c, `saved:${c.id}`))}</ul>
+            </section>
+          )}
         </div>
       );
   } else if (data.tab === "completed") {

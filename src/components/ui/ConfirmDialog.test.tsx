@@ -27,6 +27,12 @@ describe("ConfirmDialog", () => {
     expect(screen.getByRole("button", { name: "Delete" })).toHaveClass("bg-danger");
   });
 
+  it("renders in document.body, outside transformed ancestors like a swiped card", () => {
+    const { container } = render(<div style={{ transform: "translateX(0)" }}><ConfirmDialog title="t" confirmLabel="Go" onConfirm={() => {}} onCancel={() => {}} /></div>);
+    expect(container.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.body.querySelector('[role="alertdialog"]')!.parentElement!.parentElement).toBe(document.body);
+  });
+
   it("focuses Cancel first, never the destructive button", () => {
     setup();
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
