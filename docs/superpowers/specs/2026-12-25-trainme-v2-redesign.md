@@ -68,3 +68,21 @@ One exercise step at a time, full screen, safe-area aware.
 - No horizontal scroll anywhere; tap targets ≥ 44px; inputs ≥ 16px.
 - All existing tests stay green; new logic is test-first; `npm run check:traces` clean; e2e passes (update selectors for the new UI).
 - No Trainwell branding/assets/text anywhere; no `dark:` variants; no secrets or the owner's credentials in the repo.
+
+## Addendum A (owner's second video, 2026-12-25): player details and nav
+Owner asks: **icon-only bottom bar, smaller, bigger better icons** (done in Phase 1 via Phosphor icons). Player observations to implement in Phase 4 (own look, same behavior):
+- Header band shows state + position: before start "Press start" / "Set 1/1"; for a repeating section a repeat glyph + round: "1/3 - Set 1/2" (round 1 of 3, set 1 of 2 within the round).
+- Visual centered on white; below it, the target line with the numbers emphasized in the accent color ("**10** reps with **30** lbs" or "…lbs/side" for per-side loads), exercise name, an **Edit** pill (this exercise's sets, reps, weight for this workout), an elapsed/countdown timer, a **history** icon (last results chart/list) and a **heart** (favorite exercise).
+- Bottom row: back, pause, outline, and the main button: **Start Set** for timed/not-started, **Complete Set** while a set is active. A chevron expands a second icon row: notes/chat, **info** (muscle diagram front/back with worked muscles highlighted + "Instructions & Tips"), collapse, player settings, rotate/fullscreen.
+- Outline (list) = sections as grey headers with the round badge ("Superset A  1/3"), every exercise instance in play order with thumbnail, name, target line and an Edit pill; the current one highlighted in the accent color; tapping jumps there. Supersets repeat their rows per round exactly as they will be played (A, B, A, B, A, B).
+- Player settings sheet: haptic feedback, 10-second warning for timed sets, auto-end set for timed sets, voice prompts (optional later), offline mode (ours is always local-first, so skip), units.
+- Landscape is supported by the original; ours stays portrait-locked (skip).
+
+## Addendum B: reference projects studied (ideas only; no code copied)
+| Project | License | What we take |
+|---|---|---|
+| openweight (radupana/openweight) | open standard | Template vs log split (`targetReps/targetWeight` vs `reps/weight`), `unit` required with `weight`, `durationSeconds`, set `type` (working/warmup/dropset), RPE/RIR, namespaced extension fields. Our `sets_detail` mirrors this; export can emit this shape later. |
+| Liftosaur supersets doc | AGPL (docs only) | Supersets = shared group name; app moves to the next exercise after every set; "Supersets with: <next>" caption; colored group line; superset-specific rest timer; sets never locked (tap anything to jump). Mirrors our play queue + outline. |
+| react-body-highlighter (giavinh79, MIT) / Plexapro fork | MIT | Front/back muscle map with highlighted muscles; our dataset's muscle names map to its muscle ids. Candidate for the exercise "info" sheet (Phase 3/4); verify license and size before adding. |
+| workout-cool (snouzy) | MIT | Next.js fitness app with exercise database and plan builder; reference for exercise detail layout. |
+| yuhonas/free-exercise-db (already used) | Unlicense | exercise names, muscles, instructions, still images |
