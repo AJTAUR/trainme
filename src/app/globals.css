@@ -34,10 +34,10 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 
-  /* Floating tab bar: 64px pill, 10px above the bottom safe area. Scroll content clears it. */
-  --tabbar-height: 64px;
-  --tabbar-gap: 10px;
-  --tabbar-space: calc(var(--safe-bottom) + var(--tabbar-gap) + var(--tabbar-height) + 24px);
+  /* Floating tab bar: 56px icon pill, 8px above the bottom safe area. Scroll content clears it. */
+  --tabbar-height: 56px;
+  --tabbar-gap: 8px;
+  --tabbar-space: calc(var(--safe-bottom) + var(--tabbar-gap) + var(--tabbar-height) + 16px);
 }
 
 @theme inline {
@@ -86,6 +86,8 @@ body {
 .app {
   position: fixed;
   inset: 0;
+  max-width: 560px;
+  margin-inline: auto;
   height: 100vh;
   height: 100dvh;
   display: flex;
@@ -108,6 +110,20 @@ body {
 /* Tab screens: bottom padding keeps the last item clear of the floating tab bar. */
 .page-body.has-tabbar {
   padding-bottom: var(--tabbar-space);
+}
+
+.tab-pill {
+  transition: background-color 150ms ease, transform 150ms ease, opacity 150ms ease;
+}
+.tab-pill[data-active="true"] {
+  background: color-mix(in srgb, var(--primary) 12%, white);
+}
+a:active > .tab-pill {
+  transform: scale(0.94);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-pill { transition: none; }
+  a:active > .tab-pill { transform: none; }
 }
 
 /* Keeps scrolled content out of the status bar / Dynamic Island zone. */
