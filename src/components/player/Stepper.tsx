@@ -26,7 +26,7 @@ export function Stepper({ label, value, onChange, step = 1, min = 0, max = 9999,
       <button type="button" className={btn} aria-label={`Decrease ${label}`} disabled={value <= min} onClick={() => move(-1)}><MinusIcon size={20} weight="bold" /></button>
       <label className="flex min-w-0 flex-1 flex-col items-center">
         <span className="text-[13px] font-semibold uppercase tracking-wide text-muted">{label}</span>
-        <span className="flex items-baseline gap-1">
+        <span className="relative">
           <input
             inputMode={decimals ? "decimal" : "numeric"} aria-label={label}
             value={shown}
@@ -39,7 +39,7 @@ export function Stepper({ label, value, onChange, step = 1, min = 0, max = 9999,
             onBlur={() => setText(null)}
             className="h-12 w-24 rounded-field bg-transparent text-center text-[34px] font-bold tabular-nums outline-none focus:bg-chip"
           />
-          {unit && <span className="text-[15px] font-semibold text-muted">{unit}</span>}
+          {unit && <span className="pointer-events-none absolute bottom-3 left-full text-[15px] font-semibold text-muted">{unit}</span>}
         </span>
       </label>
       <button type="button" className={btn} aria-label={`Increase ${label}`} disabled={value >= max} onClick={() => move(1)}><PlusIcon size={20} weight="bold" /></button>

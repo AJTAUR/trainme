@@ -25,6 +25,7 @@ export default defineConfig({
     { name: "layout", testMatch: "layout.spec.ts", dependencies: ["smoke"] },
     { name: "week", testMatch: "week.spec.ts", dependencies: ["smoke"] },
     { name: "gestures", testMatch: "gestures.spec.ts", dependencies: ["smoke", "layout", "week"] },
+    { name: "player", testMatch: "player.spec.ts", dependencies: ["smoke", "gestures"] },
   ],
   use: {
     baseURL,

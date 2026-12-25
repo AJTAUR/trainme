@@ -9,7 +9,7 @@ type Media = Pick<ExerciseSummary, "name" | "primaryMuscles" | "imageUrls" | "me
 
 const R = 86;
 const C = 2 * Math.PI * R;
-const adj = "flex min-h-12 min-w-16 items-center justify-center rounded-full bg-chip px-4 text-[17px] font-bold active:bg-line disabled:opacity-40";
+const adj = "flex min-h-12 min-w-14 items-center justify-center rounded-full bg-chip px-3 text-[17px] font-bold active:bg-line disabled:opacity-40";
 
 /** Rest: a big countdown ring with -15 / +15, and what comes next. */
 export function RestView({ remainingMs, totalMs, paused, next, nextLine, onAdjust }: {
@@ -18,9 +18,9 @@ export function RestView({ remainingMs, totalMs, paused, next, nextLine, onAdjus
   const fraction = totalMs > 0 ? Math.min(1, Math.max(0, remainingMs / totalMs)) : 0;
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center gap-3 px-4 pb-2 pt-4" data-testid="rest-view">
-      <div className="flex min-h-0 flex-1 items-center justify-center gap-3">
+      <div className="flex min-h-0 flex-1 items-center justify-center gap-2">
         <button type="button" className={adj} onClick={() => onAdjust(-15)} aria-label="Subtract 15 seconds">−15s</button>
-        <div className="relative h-[200px] w-[200px] shrink-0" role="timer" aria-label="Rest time left">
+        <div className="relative h-[188px] w-[188px] shrink-0" role="timer" aria-label="Rest time left">
           <svg viewBox="0 0 200 200" className="h-full w-full -rotate-90" aria-hidden>
             <circle cx="100" cy="100" r={R} fill="none" stroke="var(--chip)" strokeWidth="14" />
             <circle

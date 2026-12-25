@@ -18,7 +18,7 @@ describe("deleteWorkout", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
     expect(await deleteWorkout("a")).toEqual({ removedFromPlan: [] });
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "update_required" }, { status: 409 })));
-    await expect(deleteWorkout("a")).rejects.toThrow("update_required");
+    await expect(deleteWorkout("a")).rejects.toThrow("TrainMe needs a quick update. Open Settings, then App updates.");
   });
 });
 

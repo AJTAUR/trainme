@@ -304,3 +304,72 @@ describe("Player: skip, previous, favorite, quit, finish", () => {
     expect(ended).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Player: swap and settings", () => {
+  const swapTo = { id: "swapped", name: "Goblet Squat", primaryMuscles: ["quadriceps"], equipment: "dumbbell", imageUrls: [], mediaUrl: null };
+
+  it("Swap replaces the exercise for this workout: done sets stay on the old one, the rest follow the new one", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.startsWith("/api/exercises?") ? Response.json([swapTo]) : Response.json([]))));
+    vi.useRealTimers();
+    render(<Harness initial={latest.w} />);
+    click("Outline");
+    act(() => { fireEvent.click(within(screen.getByRole("dialog", { name: "Outline" })).getAllByRole("button", { name: /^Chest Press Machine/ })[0]); });
+    // one set done on the original exercise
+    click("Start Set");
+    click("Complete Set");
+    act(() => { fireEvent.click(screen.getByRole("button", { name: "Log set" })); });
+    click("Skip Rest");
+    click("Swap");
+    const picker = screen.getByRole("dialog", { name: /Swap Chest Press Machine/ });
+    const pick = await within(picker).findByRole("button", { name: /Goblet Squat/ });
+    act(() => { fireEvent.click(pick); });
+    expect(screen.getByRole("heading", { name: "Goblet Squat" })).toBeInTheDocument();
+    const q = playQueueOf(latest.w);
+    expect(q).toHaveLength(23);
+    expect(q[3].exerciseId).toBe("ex3");
+    expect(stepStatus(latest.w, q[3])).toBe("done");
+    expect(q[4].exerciseId).toBe("swapped");
+    expect(latest.w.sets.filter((x) => x.completedAt !== null && latest.w.exercises.find((e) => e.id === x.sessionExerciseId)!.snapshot.name === "Chest Press Machine")).toHaveLength(1);
+  });
+
+  it("player settings sheet: the 10-second warning off means no warning beep", () => {
+    render(<Harness initial={latest.w} settings={{ ...cfg, getReadySec: 0, warnAtTen: false }} />);
+    click("Start Set");
+    advance(25_000);
+    expect(cue).not.toHaveBeenCalled();
+  });
+
+  it("the settings sheet opens from the second row and saves what is changed on this phone", () => {
+    render(<Harness initial={latest.w} />);
+    click("More controls");
+    click("Player settings");
+    const dialog = screen.getByRole("dialog", { name: "Player settings" });
+    act(() => { fireEvent.click(within(dialog).getByRole("switch", { name: /Auto-end timed sets/ })); });
+    expect(JSON.parse(localStorage.getItem("trainme.player")!)).toMatchObject({ autoEndTimed: false });
+  });
+
+  it("notes: saves a note on the current set", () => {
+    render(<Harness initial={latest.w} />);
+    click("More controls");
+    click("Notes");
+    act(() => { fireEvent.change(screen.getByLabelText(/Your note for set 1/), { target: { value: "easy" } }); });
+    act(() => { fireEvent.click(screen.getByRole("button", { name: "Save note" })); });
+    expect(setForStep(latest.w, playQueueOf(latest.w)[0])!.note).toBe("easy");
+  });
+
+  it("Info opens with the muscles of the exercise", () => {
+    render(<Harness initial={latest.w} />);
+    click("More controls");
+    click("Exercise info");
+    expect(screen.getByRole("dialog", { name: /Slow March: info/ })).toBeInTheDocument();
+    expect(screen.getByTestId("body-map")).toBeInTheDocument();
+  });
+
+  it("the history icon opens the last results", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json([{ setNumber: 1, actualReps: 9, actualWeight: 25, unit: "lb", durationSec: null }])));
+    vi.useRealTimers();
+    render(<Harness initial={latest.w} />);
+    click("Last results");
+    expect(await screen.findByText("9 reps with 25 lbs")).toBeInTheDocument();
+  });
+});

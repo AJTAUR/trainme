@@ -44,22 +44,24 @@ test("log in, schedule, build a workout, train, finish, see history and streak",
   await expect(page.locator("[data-row-surface]").filter({ hasText: "E2E Day" }).first()).toBeVisible();
   await expect(page.getByText(/2 exercises/).first()).toBeVisible();
 
-  // 4. Preview it, then start from the preview (sectioned workout through the existing runner)
+  // 4. Preview it, then start from the preview (the player)
   await page.locator("[data-row-surface]").filter({ hasText: "E2E Day" }).first().click();
   await expect(page.getByRole("heading", { name: "Workout preview" })).toBeVisible();
   await expect(page.getByText("Fixture Bench Press").first()).toBeVisible();
   await page.getByRole("link", { name: "Start Workout" }).click();
-  await expect(page.getByRole("region", { name: "Fixture Bench Press" })).toBeVisible();
+  await expect(page).toHaveURL(/\/play/);
+  await expect(page.getByTestId("exercise-stage").getByRole("heading", { name: "Fixture Bench Press" })).toBeVisible();
 
-  // 5. Log a set
-  await page.getByRole("button", { name: "Complete set 1" }).first().click();
-  await expect(page.getByText("Done", { exact: true }).first()).toBeVisible();
+  // 5. Log a set: Start Set, Complete Set, Log set
+  await page.getByRole("button", { name: "Start Set" }).click();
+  await page.getByRole("button", { name: "Complete Set" }).click();
+  await page.getByRole("dialog", { name: "Complete set" }).getByRole("button", { name: "Log set" }).click();
+  await expect(page.getByTestId("player-header")).toContainText("Rest");
 
-  // 6. Finish
-  await page.getByRole("button", { name: "Finish", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Finish workout?" })).toBeVisible();
-  await page.getByRole("button", { name: "Finish workout", exact: true }).click();
-  await expect(page.getByText(/Workout saved: 1 sets? in/)).toBeVisible();
+  // 6. Save & exit
+  await page.getByRole("button", { name: "Quit workout" }).click();
+  await page.getByRole("button", { name: /Save & exit/ }).click();
+  await expect(page).toHaveURL(/\/$/);
 
   // 7. History shows the session
   await page.goto("/history");
