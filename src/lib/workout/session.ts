@@ -47,7 +47,7 @@ const defaultId = () => crypto.randomUUID();
 const isOpen = (w: ActiveWorkout) => w.session.status === "active" || w.session.status === "paused";
 
 /** ISO time for a row update: `now`, but always strictly after `prev`. */
-function bump(prev: string, now: Date): string {
+export function bump(prev: string, now: Date): string {
   const p = Date.parse(prev);
   const n = now.getTime();
   return new Date(Number.isFinite(p) && n <= p ? p + 1 : n).toISOString();

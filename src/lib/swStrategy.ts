@@ -7,7 +7,7 @@
  *
  * - "static":   hashed build assets and icons; cache-first (their URLs change when their content does).
  * - "navigate": page loads (HTML); network-first, falling back to the last good cached copy of that URL,
- *               so the Home Screen app reopens to /workout with no signal.
+ *               so the Home Screen app reopens to /play with no signal.
  * - "ignore":   everything else (API calls, login/logout, non-GET, other origins): the network only.
  */
 export type SwRoute = "static" | "navigate" | "ignore";
@@ -38,8 +38,8 @@ export function shouldCache(response: SwResponseInfo, route: SwRoute): boolean {
   return true;
 }
 
-/** Pages kept for offline use: the Home Screen app opens on / and the runner lives on /workout. */
-export const PRECACHE_PAGES = ["/workout", "/"];
+/** Pages kept for offline use: the Home Screen app opens on / and the runner lives on /play. */
+export const PRECACHE_PAGES = ["/play", "/"];
 
 /** Shown when a page is opened offline and no copy of it was saved yet. Never cached. */
 export const OFFLINE_TEXT =

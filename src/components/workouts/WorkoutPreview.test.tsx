@@ -66,7 +66,7 @@ describe("WorkoutPreview", () => {
   it("the Start Workout button starts it through the existing flow", async () => {
     render(<WorkoutPreview id="w1" />);
     const start = await screen.findByRole("link", { name: "Start Workout" });
-    expect(start).toHaveAttribute("href", "/workout?start=w1");
+    expect(start).toHaveAttribute("href", "/play?start=w1");
   });
 
   it("tapping an exercise opens the detail sheet: muscles, instructions, last time", async () => {

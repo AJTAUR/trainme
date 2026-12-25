@@ -28,14 +28,14 @@ describe("HomeScreen", () => {
     mock({});
     render(<HomeScreen />);
     const link = await screen.findByRole("link", { name: /start workout/i });
-    expect(link.getAttribute("href")).toBe("/workout?start=t1");
+    expect(link.getAttribute("href")).toBe("/play?start=t1");
     expect(screen.getByText(/current/i)).toBeTruthy();
   });
 
   it("several templates: Start links to /workout", async () => {
     mock({ templates: [{ id: "a", name: "A", items: [] }, { id: "b", name: "B", items: [] }] });
     render(<HomeScreen />);
-    expect((await screen.findByRole("link", { name: /start workout/i })).getAttribute("href")).toBe("/workout");
+    expect((await screen.findByRole("link", { name: /start workout/i })).getAttribute("href")).toBe("/play");
   });
 
   it("completed today shows Done and no Start", async () => {
@@ -49,7 +49,7 @@ describe("HomeScreen", () => {
     mock({ versions: [{ effectiveFrom: "2026-12-01", weekdays: [1] }] });
     render(<HomeScreen />);
     expect(await screen.findByText(/rest day/i)).toBeTruthy();
-    expect(screen.getByRole("link", { name: /train anyway/i }).getAttribute("href")).toBe("/workout?start=t1");
+    expect(screen.getByRole("link", { name: /train anyway/i }).getAttribute("href")).toBe("/play?start=t1");
   });
 
   it("no schedule yet: first-run prompt with nothing preselected, no streak", async () => {
@@ -206,7 +206,7 @@ describe("HomeScreen with assigned workouts", () => {
     expect(screen.getByText(/45 mins · 6 exercises/)).toBeTruthy();
     expect(screen.getByText("Dumbbells")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Upper Body, preview/ }).getAttribute("href")).toBe("/workouts/w1");
-    expect(screen.getByRole("link", { name: /start workout/i }).getAttribute("href")).toBe("/workout?start=w1");
+    expect(screen.getByRole("link", { name: /start workout/i }).getAttribute("href")).toBe("/play?start=w1");
   });
 
   it("rest day text, Move Workouts and the Extras / Backups shortcuts", async () => {

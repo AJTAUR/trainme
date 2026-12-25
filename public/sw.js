@@ -1,7 +1,7 @@
 /* TrainMe service worker.
- * 1. Offline app shell: the Home Screen app reopens to /workout with no signal (pages network-first,
+ * 1. Offline app shell: the Home Screen app reopens to /play with no signal (pages network-first,
  *    falling back to the last good copy; build assets and icons cache-first).
- *    The shell (/ and /workout) is saved on install AND re-warmed after the first good page load
+ *    The shell (/ and /play) is saved on install AND re-warmed after the first good page load
  *    (and on a {type: "warm"} message from the page), because install usually happens on /login,
  *    signed out, when those pages only answer a redirect.
  * 2. Timed-set alerts pushed while the app is closed or the phone is locked.
@@ -10,9 +10,9 @@
  * mirror src/lib/swStrategy.ts; src/lib/swStrategy.test.ts runs the same cases against both copies,
  * so change them together.
  */
-const CACHE_NAME = "trainme-shell-v2";
+const CACHE_NAME = "trainme-shell-v3";
 const CACHE_PREFIX = "trainme-";
-const PRECACHE_PAGES = ["/workout", "/"];
+const PRECACHE_PAGES = ["/play", "/"];
 /** On a weak signal, wait this long for the network before showing the cached page. */
 const NAVIGATION_TIMEOUT_MS = 4000;
 const OFFLINE_TEXT =
@@ -60,7 +60,7 @@ function responseInfo(res) {
   return { ok: res.ok, redirected: res.redirected, type, contentType: res.headers.get("content-type") };
 }
 
-/** Pages are cached by path only, so /workout?start=x falls back to the /workout copy. */
+/** Pages are cached by path only, so /play?start=x falls back to the /play copy. */
 function pageKey(url) {
   const u = new URL(url, self.location.origin);
   return u.origin + u.pathname;
@@ -147,7 +147,7 @@ button{border:1px solid #E4E7EC;background:#fff;color:#101828}
 a{border:1px solid #E4E7EC;background:#fff;color:#101828}a.primary{border:0;background:#0E4F55;color:#fff}</style>
 </head><body><main><h1>TrainMe</h1><p>${OFFLINE_TEXT}</p>
 <nav><button type="button" onclick="location.reload()">Reload</button>
-<a class="primary" href="/workout">Back to your workout</a><a href="/">Home</a></nav></main></body></html>`;
+<a class="primary" href="/play">Back to your workout</a><a href="/">Home</a></nav></main></body></html>`;
   return new Response(body, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
@@ -213,7 +213,7 @@ self.addEventListener("fetch", (event) => {
   else if (route === "navigate") {
     const { response, saved } = networkFirst(event.request);
     event.respondWith(response);
-    // Signed in and online (this page came back good): make sure / and /workout are saved too.
+    // Signed in and online (this page came back good): make sure / and /play are saved too.
     event.waitUntil(saved.then((ok) => (ok ? warmMissingPages() : undefined)).catch(() => undefined));
   }
   // "ignore": no respondWith, the browser goes to the network as usual.
@@ -249,14 +249,14 @@ self.addEventListener("push", (event) => {
       icon: "/icons/icon-192.png",
       renotify: true,
       requireInteraction: false,
-      data: { url: typeof data.url === "string" && data.url.startsWith("/") ? data.url : "/workout" },
+      data: { url: typeof data.url === "string" && data.url.startsWith("/") ? data.url : "/play" },
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || "/workout";
+  const url = (event.notification.data && event.notification.data.url) || "/play";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       const existing = list.find((c) => new URL(c.url).pathname === url) || list[0];

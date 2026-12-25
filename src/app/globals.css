@@ -181,3 +181,13 @@ a:active > .tab-pill {
     display: none;
   }
 }
+
+/* Rest countdown ring (player). */
+.rest-ring {
+  transition: stroke-dashoffset 300ms linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rest-ring {
+    transition: none;
+  }
+}

@@ -180,7 +180,7 @@ export default function HomeScreen() {
   const coverage = coverageStart(sessions);
   const pendingDay = (d: string) => d <= coverage && cal[d.slice(0, 7)] === undefined;
   const firstRun = versions.length === 0;
-  const startHref = templates.length === 1 ? `/workout?start=${templates[0].id}` : "/workout";
+  const startHref = templates.length === 1 ? `/play?start=${templates[0].id}` : "/play";
   const selScheduled = isScheduled(selected, versions, overrides);
   const selDone = credited.has(selected);
   const selSessions = sessions.filter((x) => x.status === "completed" && localDate(x.startedAt, x.timezone) === selected);
@@ -270,7 +270,7 @@ export default function HomeScreen() {
                   </Link>
                   {isToday && (
                     <div className="px-4 pb-4">
-                      <Link href={`/workout?start=${w.id}`} className="flex min-h-12 w-full items-center justify-center rounded-field bg-primary text-base font-semibold text-primary-ink">
+                      <Link href={`/play?start=${w.id}`} className="flex min-h-12 w-full items-center justify-center rounded-field bg-primary text-base font-semibold text-primary-ink">
                         Start workout
                       </Link>
                     </div>

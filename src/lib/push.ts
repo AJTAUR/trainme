@@ -106,7 +106,7 @@ export async function fireJob(deps: PushDeps, setId: string): Promise<FireSummar
     .returning({ setId: pushJobs.setId });
   if (claimed.length === 0) return { status: "skipped", reason: "already sent" };
 
-  const { sent, removed, failed } = await sendToAll(deps, { title: "Time's up", body: job.label || DEFAULT_LABEL, tag: setId, url: "/workout" });
+  const { sent, removed, failed } = await sendToAll(deps, { title: "Time's up", body: job.label || DEFAULT_LABEL, tag: setId, url: "/play" });
   if (sent === 0 && failed > 0) {
     // Only touch the job we claimed: a newer schedule (different endsAt/last_seq) must not be cancelled.
     const mine = and(eq(pushJobs.setId, setId), eq(pushJobs.endsAt, job.endsAt), eq(pushJobs.lastSeq, job.lastSeq));

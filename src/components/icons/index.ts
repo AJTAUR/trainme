@@ -44,4 +44,10 @@ export {
   Basketball as BallIcon,
   PersonSimpleRun as BodyweightIcon,
   CalendarPlus as SchedulePlanIcon,
+  SkipForward as SkipForwardIcon,
+  Heart as HeartIcon,
+  ClockCounterClockwise as HistoryIcon,
+  CaretUp as ChevronUpIcon,
+  Timer as TimerIcon,
+  Stop as StopIcon,
 } from "@phosphor-icons/react/dist/ssr";

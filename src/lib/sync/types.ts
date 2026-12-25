@@ -1,3 +1,4 @@
+import type { PlayerState } from "@/lib/workout/player";
 import type { ExerciseSnapshot, SessionStatus, TrackingType, WeightUnit } from "@/db/schema";
 
 /**
@@ -62,6 +63,8 @@ export type ActiveWorkout = {
   templateExerciseIds?: string[];
   /** Local-only (never synced): when the current pause began (ISO), null when running. */
   pausedAt?: string | null;
+  /** Local-only (never synced): where the player is (step, phase, timers), so a reload resumes exactly there. */
+  player?: PlayerState;
 };
 
 export const SYNC_LIMITS = {

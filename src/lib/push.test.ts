@@ -92,7 +92,7 @@ describe("POST /api/push/fire", () => {
     const res = await handleFire(deps, fire());
     expect(res.status).toBe(200);
     expect(sender.send).toHaveBeenCalledTimes(2);
-    expect(sender.send.mock.calls[0][1]).toEqual({ title: "Time's up", body: "Timed set", tag: SET_ID, url: "/workout" });
+    expect(sender.send.mock.calls[0][1]).toEqual({ title: "Time's up", body: "Timed set", tag: SET_ID, url: "/play" });
     expect((await db.select().from(pushJobs))[0].sentAt).not.toBeNull();
   });
 

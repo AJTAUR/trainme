@@ -4,7 +4,7 @@ import { EXERCISES_KEY, TEMPLATES_KEY, cacheExercises, writeCachedTemplates } fr
 
 /**
  * Page-side messages to the service worker (public/sw.js). Both are best effort and never throw:
- * - warm:  save / and /workout (and their build assets) for offline use if they are not saved yet.
+ * - warm:  save / and /play (and their build assets) for offline use if they are not saved yet.
  * - clear: log out; drop the saved pages so the next person on this phone does not see them.
  */
 type SwMessage = { type: "warm" | "clear" };

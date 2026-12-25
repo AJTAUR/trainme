@@ -166,7 +166,7 @@ export default function WorkoutPreview({ id }: { id: string }) {
       action={menu}
       bottom={template && (
         <Link
-          href={`/workout?start=${id}`}
+          href={`/play?start=${id}`}
           aria-disabled={template.items.length === 0}
           className={`flex min-h-12 w-full items-center justify-center rounded-field bg-primary font-semibold text-primary-ink ${template.items.length === 0 ? "pointer-events-none opacity-50" : ""}`}
         >
