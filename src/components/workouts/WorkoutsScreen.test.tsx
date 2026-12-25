@@ -170,7 +170,8 @@ describe("gestures on a card", () => {
     swipeLeft(surfaceOf("Upper Body"));
     fireEvent.click(screen.getByRole("button", { name: "Delete Upper Body" }));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("update_required");
+    expect(await screen.findByRole("alert")).toHaveTextContent("TrainMe needs a quick update. Open Settings, then App updates.");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("update_required");
     expect(screen.getAllByText("Upper Body")[0]).toBeInTheDocument();
   });
 

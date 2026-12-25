@@ -1,5 +1,6 @@
 "use client";
 
+import { errorOf, readApiError } from "@/lib/api/errors";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -21,7 +22,7 @@ import { formatSetLine, type SectionItem } from "@/lib/workout/sections";
 import { versionOn } from "@/lib/schedule";
 import { EquipmentIcon, equipmentText } from "./Equipment";
 
-type State = { status: "loading" } | { status: "error"; notFound: boolean } | { status: "ready"; template: Template };
+type State = { status: "loading" } | { status: "error"; notFound: boolean; message?: string } | { status: "ready"; template: Template };
 
 function SchedulePicker({ templateId, onClose, onSaved }: { templateId: string; onClose: () => void; onSaved: (msg: string) => void }) {
   const [plan, setPlan] = useState<PlanNow | null>(null);
@@ -32,7 +33,7 @@ function SchedulePicker({ templateId, onClose, onSaved }: { templateId: string; 
   useEffect(() => {
     let alive = true;
     fetch("/api/schedule")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error())))
+      .then(async (r) => (r.ok ? r.json() : Promise.reject(new Error(await readApiError(r, "Could not load your plan.")))))
       .then((s: { versions: { effectiveFrom: string; weekdays: number[]; assignments?: Record<string, string> }[]; today: string; assignments: Record<string, string> }) => {
         if (!alive) return;
         const weekdays = versionOn(s.today, s.versions)?.weekdays ?? [];
@@ -40,7 +41,7 @@ function SchedulePicker({ templateId, onClose, onSaved }: { templateId: string; 
         setPlan(p);
         setChosen(daysOf(p, templateId));
       })
-      .catch(() => { if (alive) setError("Could not load your plan."); });
+      .catch((e: unknown) => { if (alive) setError(errorOf(e, "Could not load your plan.")); });
     return () => { alive = false; };
   }, [templateId]);
 
@@ -53,7 +54,7 @@ function SchedulePicker({ templateId, onClose, onSaved }: { templateId: string; 
     setError("");
     try {
       const res = await fetch("/api/schedule", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      if (!res.ok) { setError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Could not save."); return; }
+      if (!res.ok) { setError(await readApiError(res, "Could not save.")); return; }
       onSaved(chosen.length ? `Scheduled on ${chosen.map((d) => WEEKDAY_NAMES[d]).join(", ")}.` : "Taken out of your weekly plan.");
     } catch { setError("Could not save. Check your connection and retry."); } finally { setSaving(false); }
   }
@@ -124,10 +125,10 @@ export default function WorkoutPreview({ id }: { id: string }) {
     fetch(`/api/templates/${id}`)
       .then(async (r) => {
         if (r.status === 404 || r.status === 400) return setState({ status: "error", notFound: true });
-        if (!r.ok) throw new Error();
+        if (!r.ok) throw new Error(await readApiError(r, "Could not load this workout."));
         setState({ status: "ready", template: (await r.json()) as Template });
       })
-      .catch(() => setState({ status: "error", notFound: false }));
+      .catch((e: unknown) => setState({ status: "error", notFound: false, message: errorOf(e, "Could not load this workout.") }));
   }, [id]);
   useEffect(() => { load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect
 
@@ -141,7 +142,7 @@ export default function WorkoutPreview({ id }: { id: string }) {
       setFlash(planNotice(removedFromPlan) ?? `Deleted “${template?.name}”.`);
       router.replace("/workouts");
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : "Could not delete.");
+      setProblem(errorOf(e, "Could not delete."));
       setConfirmDelete(false);
     } finally { setDeleting(false); }
   }
@@ -151,7 +152,7 @@ export default function WorkoutPreview({ id }: { id: string }) {
       label="More actions" title={template.name}
       items={[
         { label: "Edit", icon: <EditIcon size={22} />, onSelect: () => router.push(`/templates/${id}`) },
-        { label: "Duplicate", icon: <CopyIcon size={22} />, onSelect: () => void duplicateWorkout(id).then((t) => router.push(`/workouts/${t.id}`), (e: unknown) => setProblem(e instanceof Error ? e.message : "Could not copy.")) },
+        { label: "Duplicate", icon: <CopyIcon size={22} />, onSelect: () => void duplicateWorkout(id).then((t) => router.push(`/workouts/${t.id}`), (e: unknown) => setProblem(errorOf(e, "Could not copy."))) },
         { label: "Schedule on…", icon: <SchedulePlanIcon size={22} />, onSelect: () => setScheduling(true) },
         { label: "Delete", icon: <TrashIcon size={22} />, danger: true, onSelect: () => setConfirmDelete(true) },
       ]}
@@ -181,7 +182,7 @@ export default function WorkoutPreview({ id }: { id: string }) {
       )}
       {state.status === "error" && (
         <div role="alert" className="m-4 rounded-card bg-surface p-6 text-center shadow-soft">
-          <p className="font-semibold text-danger">{state.notFound ? "This workout no longer exists." : "Could not load this workout."}</p>
+          <p className="font-semibold text-danger">{state.notFound ? "This workout no longer exists." : state.message ?? "Could not load this workout."}</p>
           {state.notFound
             ? <Link href="/workouts" className="mt-3 inline-flex min-h-11 items-center rounded-full bg-chip px-5 font-semibold">Back to workouts</Link>
             : <button type="button" onClick={load} className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-full bg-chip px-5 font-semibold"><RetryIcon size={18} /> Try again</button>}

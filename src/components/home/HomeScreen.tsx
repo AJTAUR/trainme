@@ -15,13 +15,15 @@ import { addDays, isScheduled, localDate, type Override, type ScheduleVersion } 
 import { completedDates, dayState } from "@/lib/home/dayState";
 import { addWeeks, longDateLabel, monthsBetween, weekStart as weekStartOf } from "@/lib/home/week";
 import { formatDuration } from "@/lib/timer";
+import { errorOf, failWith } from "@/lib/api/errors";
 
 type Schedule = { versions: ScheduleVersion[]; overrides: Override[]; today: string; timezone: string };
 type SessionRow = {
   id: string; status: string; startedAt: string; timezone: string; durationMs: number | null; setCount: number; exerciseNames: string[];
 };
 type TemplateLite = { id: string; name: string; count: number };
-type Data = { schedule: Schedule; streak: StreakData; sessions: SessionRow[]; templates: TemplateLite[]; planned: PlannedDay[] };
+/** `schedule` is null when only the schedule call failed (its plain-words reason is in `scheduleError`): the streak still shows. */
+type Data = { schedule: Schedule | null; scheduleError: string | null; streak: StreakData; sessions: SessionRow[]; templates: TemplateLite[]; planned: PlannedDay[] };
 
 const SESSION_PAGE = 30;
 const DEFAULT_GOAL = "Be able to be more flexible and light";
@@ -32,28 +34,32 @@ const tzQuery = () => {
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`Request failed (${res.status})`);
+  if (!res.ok) await failWith(res, "Could not load. Check your connection and try again.");
   return res.json() as Promise<T>;
 }
 
 async function postSchedule(body: unknown): Promise<void> {
   const res = await fetch(`/api/schedule${tzQuery()}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Could not save");
+  if (!res.ok) await failWith(res, "Could not save");
 }
 
 async function fetchAll(): Promise<Data | Error> {
+  // Schedule first: it may create the settings row from the client tz; the rest read the stored one.
+  const scheduled = await getJson<Schedule>(`/api/schedule${tzQuery()}`).then((v) => ({ v }), (e: unknown) => ({ e }));
   try {
-    // Schedule first: it may create the settings row from the client tz; the rest read the stored one.
-    const schedule = await getJson<Schedule>(`/api/schedule${tzQuery()}`);
     const [streak, sessions, templates] = await Promise.all([
       getJson<StreakData>("/api/streak"), getJson<SessionRow[]>(`/api/sessions?limit=${SESSION_PAGE}`), getJson<{ id: string; name?: string; items?: unknown[] }[]>("/api/templates"),
     ]);
+    if ("e" in scheduled) {
+      // Only the schedule failed (e.g. the app needs its update): the streak and everything else still show.
+      return { schedule: null, scheduleError: errorOf(scheduled.e, "Could not load your schedule."), streak, sessions, planned: [], templates: [] };
+    }
     // The planned workouts of the next two weeks; Today still works without them (older database, offline).
     const planned = await getJson<{ days?: PlannedDay[] }>(`/api/workouts/upcoming?days=14${tzQuery().replace("?", "&")}`)
       .then((r) => (Array.isArray(r?.days) ? r.days : []), () => [] as PlannedDay[]);
-    return { schedule, streak, sessions, planned, templates: templates.map((t) => ({ id: t.id, name: t.name ?? "Workout", count: t.items?.length ?? 0 })) };
+    return { schedule: scheduled.v, scheduleError: null, streak, sessions, planned, templates: templates.map((t) => ({ id: t.id, name: t.name ?? "Workout", count: t.items?.length ?? 0 })) };
   } catch (e) {
-    return e instanceof Error ? e : new Error("Could not load");
+    return new Error(errorOf(e, "Could not load. Check your connection and try again."));
   }
 }
 
@@ -105,7 +111,7 @@ export default function HomeScreen() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [load]);
   // Weeks beyond the recent-sessions window get their done-days from the per-month calendar endpoint.
-  const todayNow = data?.schedule.today ?? null;
+  const todayNow = data?.schedule?.today ?? null;
   const sessionsNow = data?.sessions ?? null;
   const visibleWeek = weekOverride ?? (todayNow ? weekStartOf(todayNow) : null);
   const coveredFrom = sessionsNow === null ? null : coverageStart(sessionsNow);
@@ -132,7 +138,7 @@ export default function HomeScreen() {
       for (const b of bodies) await postSchedule(b);
       setPicking(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save");
+      setError(errorOf(e, "Could not save"));
     } finally {
       // Always re-sync with the server, even after a failure (it may have partially applied).
       await load();
@@ -169,6 +175,18 @@ export default function HomeScreen() {
   if (!data) return <>{renderHeader(null)}<p className="px-5 text-muted">Loading…</p></>;
 
   const { schedule, streak, sessions, templates, planned } = data;
+  if (!schedule) {
+    return (
+      <>
+        {renderHeader(streak.current)}
+        <div className="space-y-4 px-4 pb-4">
+          <p role="alert" className="rounded-card bg-danger-bg p-4 text-[15px] text-danger">{data.scheduleError}</p>
+          <button type="button" onClick={() => void load()} className="min-h-11 rounded-full bg-chip px-5 font-semibold">Try again</button>
+          <StreakCard streak={streak} />
+        </div>
+      </>
+    );
+  }
   const { today, versions, overrides } = schedule;
   const credited = completedDates(sessions);
   for (const dates of Object.values(cal)) for (const d of dates) credited.add(d);

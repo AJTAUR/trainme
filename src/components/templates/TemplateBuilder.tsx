@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDownIcon, ArrowUpIcon, MinusIcon, PlusIcon, TrashIcon } from "@/components/icons";
+import { errorOf, readApiError } from "@/lib/api/errors";
 import ScreenFrame from "@/components/shell/ScreenFrame";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { useExerciseSummaries } from "@/hooks/useExerciseSummaries";
@@ -42,6 +43,7 @@ export function TemplateBuilder({ id }: { id: string | "new" }) {
   const [saving, setSaving] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [serverError, setServerError] = useState("");
+  const [loadError, setLoadError] = useState("Could not load this workout.");
   const [askDiscard, setAskDiscard] = useState(false);
   const [askDelete, setAskDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -51,7 +53,7 @@ export function TemplateBuilder({ id }: { id: string | "new" }) {
     if (isNew) return;
     let alive = true;
     fetch(`/api/templates/${id}`)
-      .then((r) => (r.ok ? (r.json() as Promise<Template>) : Promise.reject(new Error(String(r.status)))))
+      .then(async (r) => (r.ok ? (r.json() as Promise<Template>) : Promise.reject(new Error(await readApiError(r, "Could not load this workout.")))))
       .then((t) => {
         if (!alive) return;
         const d = fromTemplate(t, "lb");
@@ -60,7 +62,7 @@ export function TemplateBuilder({ id }: { id: string | "new" }) {
         setDefaultMinutes(t.estimatedMinutes);
         setLoadState("ready");
       })
-      .catch(() => { if (alive) setLoadState("error"); });
+      .catch((e: unknown) => { if (alive) { setLoadError(errorOf(e, "Could not load this workout.")); setLoadState("error"); } });
     return () => { alive = false; };
   }, [id, isNew]);
 
@@ -87,8 +89,7 @@ export function TemplateBuilder({ id }: { id: string | "new" }) {
         method: isNew ? "POST" : "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(toPayload(draft)),
       });
       if (!res.ok) {
-        const error = ((await res.json().catch(() => null)) as { error?: string } | null)?.error;
-        setServerError(error === "update_required" ? "TrainMe needs a quick update first (Settings, App updates)." : error ?? "Could not save.");
+        setServerError(await readApiError(res, "Could not save."));
         return;
       }
       setSaved(signature(draft));
@@ -108,7 +109,7 @@ export function TemplateBuilder({ id }: { id: string | "new" }) {
       setFlash(planNotice(removedFromPlan) ?? `Deleted “${draft.name.trim()}”.`);
       router.replace("/workouts");
     } catch (e) {
-      setServerError(e instanceof Error ? e.message : "Could not delete.");
+      setServerError(errorOf(e, "Could not delete."));
       setAskDelete(false);
     } finally { setDeleting(false); }
   }
@@ -119,7 +120,7 @@ export function TemplateBuilder({ id }: { id: string | "new" }) {
       <ScreenFrame title={title} onClose={leave}>
         {loadState === "loading"
           ? <div className="space-y-3 px-4 py-4" aria-busy="true" aria-label="Loading"><div className="h-14 animate-pulse rounded-field bg-surface" /><div className="h-40 animate-pulse rounded-card bg-surface" /></div>
-          : <p role="alert" className="px-4 py-6 text-danger">Could not load this workout.</p>}
+          : <p role="alert" className="px-4 py-6 text-danger">{loadError}</p>}
       </ScreenFrame>
     );
   }

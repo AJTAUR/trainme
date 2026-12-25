@@ -1,9 +1,9 @@
+import { readApiError } from "@/lib/api/errors";
 import type { Template } from "@/lib/templates";
 
 /** Browser-side calls for managing workouts, shared by the list, the preview and the builder. */
 
-const readError = async (res: Response, fallback: string) =>
-  ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? fallback;
+const readError = readApiError;
 
 /** Deletes a workout. `removedFromPlan` lists the weekdays that lost it (they become rest days). */
 export async function deleteWorkout(id: string): Promise<{ removedFromPlan: string[] }> {

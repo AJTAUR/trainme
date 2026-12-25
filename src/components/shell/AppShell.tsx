@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { DatabaseUpdateBanner } from "@/components/settings/DatabaseUpdate";
 import { chromeFor } from "./chrome";
 import TabBar from "./TabBar";
+import UpdateNotice from "./UpdateNotice";
 
 /**
  * The fixed, non-scrolling app container. Tab screens get one scrolling page body plus the
@@ -24,7 +25,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
           <TabBar />
         </>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+        <div className="flex min-h-0 flex-1 flex-col">
+          {children}
+          {pathname !== "/login" && pathname !== "/setup" && <UpdateNotice />}
+        </div>
       )}
     </div>
   );

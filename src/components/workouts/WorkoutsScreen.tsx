@@ -12,6 +12,7 @@ import { localDate } from "@/lib/schedule";
 import { longDateLabel } from "@/lib/home/week";
 import type { PlannedDay, WorkoutCard } from "@/lib/home/workoutsApi";
 import { formatDuration } from "@/lib/timer";
+import { errorOf, failWith } from "@/lib/api/errors";
 import { takeFlash } from "@/lib/workout/scheduleOn";
 import { deleteWorkout, duplicateWorkout, planNotice } from "@/lib/workout/clientApi";
 import WorkoutCardBody from "./WorkoutCardBody";
@@ -34,7 +35,7 @@ export const HINT_KEY = "trainme.hint.workout-gestures";
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(String(res.status));
+  if (!res.ok) await failWith(res, "Could not load workouts.");
   return (await res.json()) as T;
 }
 
@@ -80,7 +81,7 @@ export default function WorkoutsScreen() {
   const router = useRouter();
   const [tab, setTab] = useState<TabId>("upcoming");
   const [data, setData] = useState<Data | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<WorkoutCard | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -91,10 +92,10 @@ export default function WorkoutsScreen() {
 
   const load = useCallback((which: TabId) => {
     const id = ++request.current;
-    setError(false);
+    setError(null);
     loadTab(which).then(
       (d) => { if (id === request.current) setData(d); },
-      () => { if (id === request.current) setError(true); },
+      (e: unknown) => { if (id === request.current) setError(errorOf(e, "Could not load workouts.")); },
     );
   }, []);
 
@@ -178,7 +179,7 @@ export default function WorkoutsScreen() {
   if (error) {
     body = (
       <div role="alert" className="rounded-card bg-surface p-6 text-center shadow-soft">
-        <p className="font-semibold text-danger">Could not load workouts.</p>
+        <p className="font-semibold text-danger">{error}</p>
         <button type="button" onClick={() => load(tab)} className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-full bg-chip px-5 font-semibold">
           <RetryIcon size={18} /> Try again
         </button>

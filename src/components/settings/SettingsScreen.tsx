@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { EnableNotifications } from "@/components/EnableNotifications";
 import { ChangePassword } from "@/components/settings/ChangePassword";
+import { apiMessage, noteUpdateRequired } from "@/lib/api/errors";
 import { DatabaseUpdateRow } from "@/components/settings/DatabaseUpdate";
 import { useSyncStatus } from "@/components/SyncProvider";
 import { deviceTimeZone, useSettings, type Settings } from "@/hooks/useSettings";
@@ -50,7 +51,7 @@ export function SettingsScreen({ lockSha }: { lockSha: string }) {
     try {
       const res = await fetch("/api/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
       const body = (await res.json().catch(() => null)) as { settings?: Settings; convertedTemplates?: number; error?: string } | null;
-      if (!res.ok || !body?.settings) { setError(body?.error ?? "Could not save. Try again."); return false; }
+      if (!res.ok || !body?.settings) { setError(apiMessage(res.status, body, "Could not save. Try again.")); if (res.status === 409) noteUpdateRequired(); return false; }
       setSettings(body.settings);
       if (patch.units) {
         const n = body.convertedTemplates ?? 0;
