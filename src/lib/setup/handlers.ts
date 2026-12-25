@@ -4,6 +4,7 @@
  * password or the optional SETUP_TOKEN (./token.ts):
  * - no usable proof configured: setup is off (status {disabled:true}, stages 503).
  * - wrong or missing proof: waits ~600 ms, then 401, with no side effects except the counter below.
+ * - POST /api/setup/reset-password: phone-only "forgot password" (owner must exist), same guard.
  * - once a login exists: 5 wrong proofs within 15 minutes lock every setup call (429) until they age out.
  * Route files under src/app/api/setup only wire these to real dependencies (./deps.ts).
  */
@@ -17,6 +18,7 @@ import { resolveSessionKey, type SessionEnv } from "@/lib/session";
 import { describeDbError, errorLabel, isMissingTable, isUniqueViolation } from "./errors";
 import { DB_NOT_CONFIGURED, SIGN_IN_NOT_CONFIGURED } from "./messages";
 import { ALREADY_COMPLETE, createOwner } from "./owner";
+import { resetOwnerPassword } from "./reset";
 import { getSetupProgress } from "./status";
 import { SETUP_TOKEN_HEADER, WRONG_PROOF_DELAY_MS, checkSetupProof, configuredSetupToken, setupProofs } from "./token";
 
@@ -165,6 +167,21 @@ export function createSetupHandlers(deps: SetupDeps) {
         // Lost a race against another request: the single-owner index (or email unique) said no.
         if (isUniqueViolation(e)) return json({ error: ALREADY_COMPLETE }, 409);
         return dbFailure("owner", e);
+      }
+    },
+
+    /** Phone-only "forgot password": same proof guard, then a new password for the existing owner. */
+    async resetPassword(req: Request): Promise<Response> {
+      const denied = await guard(req, deps, "stage");
+      if (denied) return denied;
+      let body: unknown;
+      try { body = await req.json(); } catch { return json({ error: "Enter a new password." }, 400); }
+      try {
+        const result = await resetOwnerPassword(deps.getDb(), body);
+        return json(result.body, result.status);
+      } catch (e) {
+        if (isMissingTable(e)) return json({ error: "Create tables first (step 2), then you can reset the password." }, 409);
+        return dbFailure("reset-password", e); // a code only: never the password or the new hash
       }
     },
   };
