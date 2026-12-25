@@ -222,10 +222,7 @@ own short history, but your own export is the real safety net.
   locks for 15 minutes. Wait, then try again.
 - **I was logged out and I did not do anything:** changing the database password (or
   `SESSION_SECRET`, if you set one) signs you out once. Sign in again.
-- **I forgot my password:** `/setup` cannot change it (it only creates the first login).
-  From a computer run `seed:user` (see "Alternative: from a computer") with a new one,
-  using the same email (the app has exactly one login; a different email is refused with
-  "An owner already exists").
+- **I forgot my password:** see "Forgot your password?" below.
 - **Pages show an error right after deploying:** the tables are probably missing.
   Open `/setup` (section 4; after an update, tap **Update database**).
 - **Library is empty:** `/setup`, "Load exercises" (section 4), or `import:exercises` from a computer.
@@ -266,6 +263,26 @@ own short history, but your own export is the real safety net.
   once you are back online. In Settings you can tap **Retry sync**.
 - Vercel's **Deployments** page, then a deployment's **Logs**, shows server errors. Send a screenshot to whoever is helping.
 
+## Change your password
+
+On the phone: **Settings**, then **Account**, then **Change password**. Type your current
+password, then the new one twice (at least 10 characters) and tap **Change password**. After 5
+wrong current passwords the form locks for 15 minutes.
+
+This phone stays signed in. **Other devices also stay signed in** until their login expires (up to
+30 days after they signed in). To sign every device out now, change the database password: reset it
+in Supabase, put the new one in `DATABASE_URL` in Vercel and redeploy (section 6). If you set
+`SESSION_SECRET`, change that instead.
+
+This is your TrainMe login. The database password is a different one and does not change here.
+
+## Forgot your password?
+
+This needs a computer today: the app cannot send a reset email, and `/setup` cannot change an
+existing login. Follow "Alternative: from a computer" and run only the `seed:user` command, with
+the **same email** as your login. It replaces the password and keeps your workouts. (With a
+different email it refuses: "An owner already exists".)
+
 ## Alternative: Neon instead of Supabase
 
 TrainMe also works with a Neon database (any address ending in `.neon.tech` uses
@@ -285,8 +302,8 @@ your Neon address (the part between the second `:` and the `@`). It shows your N
 ## Alternative: from a computer
 
 Instead of the setup page you can create the tables, your login and the exercise
-library with terminal commands. These are also how you change the password later
-(`seed:user`). You need Node 22 LTS or newer and this repository on your computer;
+library with terminal commands. `seed:user` is also how you set a new
+password if you forgot yours. You need Node 22 LTS or newer and this repository on your computer;
 run `npm install` once in the project folder.
 
 These run once, from the project folder, on your own computer. They connect to

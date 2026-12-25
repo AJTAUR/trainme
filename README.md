@@ -80,6 +80,13 @@ with lowercase, uppercase and a digit), unless both overrides below are set. Opt
 
 See `.env.example` for the rest (push alerts, `OWNER_EMAIL`).
 
+## Passwords
+
+- **Change your password:** Settings, Account, Change password. Sessions are stateless signed
+  cookies, so other devices stay signed in until their cookie expires (30 days).
+- **Forgot your password?** From a computer, run `npm run seed:user` with `OWNER_EMAIL` set to the
+  same email: it sets a new password for the existing login. See `docs/deploy.md`.
+
 ## Deploying and phone testing
 
 - [docs/deploy.md](docs/deploy.md): one-variable Vercel and Supabase setup from a phone (Neon and Upstash also covered)
