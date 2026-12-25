@@ -1,11 +1,11 @@
-import { and, asc, eq, gte, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
+import { withWriteLock } from "@/db/writeLock";
 import {
   exerciseBank, scheduleOverrides, scheduleVersions, settings, workoutTemplateItems, workoutTemplates,
   type SetTarget, type TemplateKind, type TrackingType,
 } from "@/db/schema";
-import { RequestError } from "./http";
-import { TEMPLATE_LIMITS } from "./templateLimits";
+import { RequestError, hasNul } from "./http";
 import { convertWeight, type Unit } from "./units";
 import {
   DEFAULT_SECTION, MAX_REPEATS, deriveEquipment, estimateMinutes, normalizeTemplate, setTargetsOf,
@@ -53,12 +53,17 @@ export class TemplateValidationError extends RequestError {}
 
 export const MAX_TEMPLATE_BYTES = 256 * 1024;
 
-export { TEMPLATE_LIMITS };
+export const TEMPLATE_LIMITS = {
+  name: 100, sections: 30, items: 100, setsPerItem: 20, totalSets: 1000, sectionName: 60, note: 500, notes: 2000, minutes: 600,
+} as const;
 export const TEMPLATE_KINDS: readonly TemplateKind[] = ["main", "extra", "backup"];
 const TRACKING: TrackingType[] = ["weighted_reps", "bodyweight_reps", "timed", "distance", "assisted"];
 const fail = (msg: string): never => { throw new TemplateValidationError(msg); };
 const intIn = (v: unknown, min: number, max: number) =>
   typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
+const isId = (v: unknown): v is string => typeof v === "string" && v !== "" && !hasNul(v);
+/** Half up to 2 decimals on the written number, as numeric(8,2) stores target_weight (1.005 is 1.01). */
+const roundWeight = (w: number) => (w < 0.005 ? 0 : Number(`${Math.round(Number(`${w}e2`))}e-2`));
 const isUnit = (v: unknown): v is Unit => v === "lb" || v === "kg";
 
 /** Trimmed text, or undefined when absent, null or blank. */
@@ -67,6 +72,7 @@ function optionalText(v: unknown, max: number, what: string): string | undefined
   if (typeof v !== "string") return fail(`${what} must be text`);
   const text = v.trim();
   if (text.length > max) fail(`${what} is too long (at most ${max} characters)`);
+  if (hasNul(text)) fail(`${what} has a character that cannot be saved`);
   return text || undefined;
 }
 
@@ -82,7 +88,7 @@ function parseNumbers(raw: Record<string, unknown>, n: string): Numbers {
     if (typeof raw.weight !== "number" || !Number.isFinite(raw.weight) || raw.weight < 0 || raw.weight > 99999) {
       fail(`${n}: weight must be 0 or more`);
     }
-    out.weight = raw.weight as number;
+    out.weight = roundWeight(raw.weight as number);
   }
   if (raw.durationSec != null) {
     if (!intIn(raw.durationSec, 1, 7200)) fail(`${n}: duration must be 1 to 7200 seconds`);
@@ -160,7 +166,7 @@ function parseSections(raw: unknown): TemplateItem[] {
     return s.items.map((rawItem: unknown, i): TemplateItem => {
       const at = `${n}, exercise ${i + 1}`;
       const it = (rawItem ?? {}) as Record<string, unknown>;
-      if (typeof it.exerciseId !== "string" || !it.exerciseId) fail(`${at}: exercise is required`);
+      if (!isId(it.exerciseId)) fail(`${at}: exercise is required`);
       const sets = parseSets(it.sets, at);
       const trackingType = (it.trackingType ?? trackingFor(sets)) as TrackingType;
       if (!TRACKING.includes(trackingType)) fail(`${at}: invalid tracking type`);
@@ -192,7 +198,7 @@ function parseFlatItems(raw: unknown[]): TemplateItem[] {
   const items = raw.map((rawItem, i): TemplateItem => {
     const n = `Exercise ${i + 1}`;
     const it = (rawItem ?? {}) as Record<string, unknown>;
-    if (typeof it.exerciseId !== "string" || !it.exerciseId) fail(`${n}: exercise is required`);
+    if (!isId(it.exerciseId)) fail(`${n}: exercise is required`);
     if (!TRACKING.includes(it.trackingType as TrackingType)) fail(`${n}: invalid tracking type`);
     if (!intIn(it.sets, 1, TEMPLATE_LIMITS.setsPerItem)) fail(`${n}: sets must be a whole number from 1 to 20`);
     if (!isUnit(it.unit)) fail(`${n}: unit must be lb or kg`);
@@ -251,6 +257,7 @@ export function parseTemplateInput(input: unknown): TemplateInput {
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!name) fail("Name is required");
   if (name.length > TEMPLATE_LIMITS.name) fail("Name is too long");
+  if (hasNul(name)) fail("Name has a character that cannot be saved");
 
   let items: TemplateItem[];
   if (body.sections !== undefined) items = parseSections(body.sections);
@@ -370,7 +377,8 @@ export async function createTemplate(db: Db, input: unknown): Promise<Template> 
   const { items, ...fields } = parseTemplateInput(input);
   await assertExercisesExist(db, items);
   const id = crypto.randomUUID();
-  const insert = db.insert(workoutTemplates).values({ id, ...fields });
+  // Not now(), which stands still in a transaction: workouts of one import keep their order.
+  const insert = db.insert(workoutTemplates).values({ id, ...fields, createdAt: sql`clock_timestamp()` });
   if (items.length) {
     const created = db.$with("created").as(insert.returning({ id: workoutTemplates.id }));
     await db.with(created).insert(workoutTemplateItems).values(toRows(id, items));
@@ -378,25 +386,31 @@ export async function createTemplate(db: Db, input: unknown): Promise<Template> 
   return (await getTemplate(db, id))!;
 }
 
-/** Replaces the items and the given fields. Returns null if the template is missing. */
+/**
+ * Replaces the items and the given fields. Returns null if the template is missing. One transaction
+ * under the write lock with the template row locked, so two saves (or a save and an import) never mix.
+ */
 export async function updateTemplate(db: Db, id: string, input: unknown): Promise<Template | null> {
   const { items, ...fields } = parseTemplateInput(input);
-  await assertExercisesExist(db, items);
-  const [existing] = await db.select({ id: workoutTemplates.id }).from(workoutTemplates).where(eq(workoutTemplates.id, id));
-  if (!existing) return null;
-  const removed = db.$with("removed").as(
-    db.delete(workoutTemplateItems).where(eq(workoutTemplateItems.templateId, id)).returning({ id: workoutTemplateItems.id }),
-  );
-  const values = { ...fields, updatedAt: new Date() };
-  if (items.length) {
-    const updated = db.$with("updated").as(
-      db.update(workoutTemplates).set(values).where(eq(workoutTemplates.id, id)).returning({ id: workoutTemplates.id }),
+  return withWriteLock(db, async (tx) => {
+    await assertExercisesExist(tx, items);
+    const [existing] = await tx.select({ id: workoutTemplates.id }).from(workoutTemplates).where(eq(workoutTemplates.id, id)).for("update");
+    if (!existing) return null;
+    // Still a single statement: that is what makes it all-or-nothing where there are no transactions.
+    const removed = tx.$with("removed").as(
+      tx.delete(workoutTemplateItems).where(eq(workoutTemplateItems.templateId, id)).returning({ id: workoutTemplateItems.id }),
     );
-    await db.with(removed, updated).insert(workoutTemplateItems).values(toRows(id, items));
-  } else {
-    await db.with(removed).update(workoutTemplates).set(values).where(eq(workoutTemplates.id, id));
-  }
-  return getTemplate(db, id);
+    const values = { ...fields, updatedAt: new Date() };
+    if (items.length) {
+      const updated = tx.$with("updated").as(
+        tx.update(workoutTemplates).set(values).where(eq(workoutTemplates.id, id)).returning({ id: workoutTemplates.id }),
+      );
+      await tx.with(removed, updated).insert(workoutTemplateItems).values(toRows(id, items));
+    } else {
+      await tx.with(removed).update(workoutTemplates).set(values).where(eq(workoutTemplates.id, id));
+    }
+    return getTemplate(tx, id);
+  });
 }
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

@@ -11,7 +11,9 @@ export class ScheduleError extends RequestError {}
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function checkDate(date: unknown): asserts date is string {
-  if (typeof date !== "string" || !DATE_RE.test(date) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
+  const parsed = typeof date === "string" && DATE_RE.test(date) ? new Date(`${date}T00:00:00Z`) : null;
+  // An impossible month makes an invalid Date (toISOString would throw); February 30 rolls over to March.
+  if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
     throw new ScheduleError("date must be a valid YYYY-MM-DD");
   }
 }
@@ -44,7 +46,7 @@ function parseWeekdays(weekdays: unknown): number[] {
   return [...(weekdays as number[])].sort((a, b) => a - b);
 }
 
-const currentVersion = async (db: Db, ctx: OwnerContext) => versionOn(ctx.today, await db.select().from(scheduleVersions));
+export const currentVersion = async (db: Db, ctx: OwnerContext) => versionOn(ctx.today, await db.select().from(scheduleVersions));
 
 const onlyDays = (assignments: WeekdayAssignments, days: number[]): WeekdayAssignments =>
   Object.fromEntries(Object.entries(assignments).filter(([day]) => days.includes(Number(day))));

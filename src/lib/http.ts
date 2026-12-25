@@ -7,6 +7,9 @@ export class RequestError extends Error {
   }
 }
 
+/** Postgres text cannot hold U+0000, so text with it is refused before it reaches a query. */
+export const hasNul = (text: string): boolean => text.includes("\u0000");
+
 /** Parses a JSON body of at most maxBytes. The body is counted while it is read, so content-length is not trusted. */
 export async function readJson(req: Request, maxBytes: number): Promise<unknown> {
   const chunks: Uint8Array[] = [];

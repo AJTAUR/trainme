@@ -33,6 +33,14 @@ it("a name without latin letters still works", async () => {
 });
 
 it.each([{}, { name: " " }, { name: 5 }, { name: "x".repeat(101) }, { name: "A", muscles: "x" }, { name: "A", muscles: Array(11).fill("x") },
-  { name: "A", muscles: [""] }, { name: "A", equipment: 4 }, { name: "A", equipment: "x".repeat(41) }])("rejects %j", async (body) => {
+  { name: "A", muscles: [""] }, { name: "A", equipment: 4 }, { name: "A\u0000" }, { name: "A", muscles: ["\u0000b"] }, { name: "A", equipment: "a\u0000b" }, { name: "A", equipment: "x".repeat(41) }])("rejects %j", async (body) => {
   expect((await post(body)).status).toBe(400);
+});
+
+it("the same new name twice at once makes one exercise", async () => {
+  const both = await Promise.all([post({ name: "Test Hang" }), post({ name: "test hang" })]);
+  const ids = await Promise.all(both.map(async (r) => (await r.json()).id));
+  expect(ids).toEqual(["custom_test-hang", "custom_test-hang"]);
+  expect(both.map((r) => r.status).sort()).toEqual([200, 201]);
+  expect(await db.select().from(exerciseBank)).toHaveLength(1);
 });

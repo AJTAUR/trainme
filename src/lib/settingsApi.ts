@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { settings, users } from "@/db/schema";
 import { getOwnerContext, isValidTimezone } from "@/lib/home/ownerContext";
-import { RequestError } from "@/lib/http";
+import { RequestError, hasNul } from "@/lib/http";
 import { isOutdatedSchema } from "@/lib/setup/errors";
 import { convertTemplatesUnit } from "@/lib/templates";
 import type { Unit } from "@/lib/units";
@@ -36,7 +36,7 @@ export async function getSettings(db: Db, clientTz?: string | null): Promise<Set
 /** Trimmed goal text; null, blank or absent means none. */
 export function parseGoal(v: unknown): string | null {
   if (v == null) return null;
-  if (typeof v !== "string" || v.trim().length > MAX_GOAL) throw new SettingsError(`goal must be text of at most ${MAX_GOAL} characters`);
+  if (typeof v !== "string" || v.trim().length > MAX_GOAL || hasNul(v)) throw new SettingsError(`goal must be text of at most ${MAX_GOAL} characters`);
   return v.trim() || null;
 }
 

@@ -5,6 +5,7 @@ import { drizzle as drizzleProxy } from "drizzle-orm/pg-proxy";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import postgres from "postgres";
 import * as schema from "./schema";
+import { withoutTransactions } from "./writeLock";
 import { chooseDriver, cleanPostgresUrl, getDatabaseUrl, postgresOptions, type DriverName } from "./driver";
 
 // Shared base type: satisfied by the Neon, postgres-js (Supabase) and PGlite drivers.
@@ -30,7 +31,7 @@ function createPgliteDb(): Db {
     executor ??= import("./pgliteDriver").then((m) => m.createPgliteExecutor(dir));
     return (await executor)(sql, params, method);
   };
-  return drizzleProxy(run, { schema }) as unknown as Db;
+  return withoutTransactions(drizzleProxy(run, { schema })) as unknown as Db;
 }
 
 /**
@@ -70,7 +71,7 @@ export function getDb(): Db {
   if (driver === "pglite") {
     cached = createPgliteDb();
   } else if (driver === "neon-http") {
-    cached = drizzle(neon(url!), { schema }) as unknown as Db;
+    cached = withoutTransactions(drizzle(neon(url!), { schema })) as unknown as Db;
   } else {
     cached = createPostgresJsDb(url!);
   }

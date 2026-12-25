@@ -155,3 +155,9 @@ describe("assignments (which workout each weekday has)", () => {
     await expect(setOverride(db, { date: "2026-12-13", scheduled: true, templateId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" }, ctx)).rejects.toBeInstanceOf(ScheduleError);
   });
 });
+
+it.each(["2026-13-45", "2026-02-30", "2026-00-10", "0000-99-99", "nope", 5])("a date that does not exist is a 400, not a crash: %s", async (date) => {
+  await expect(setOverride(db, { date, scheduled: true }, ctx)).rejects.toBeInstanceOf(ScheduleError);
+  await expect(removeOverride(db, date, ctx)).rejects.toBeInstanceOf(ScheduleError);
+  await expect(moveWorkout(db, { from: date, to: "2026-12-12" }, ctx)).rejects.toBeInstanceOf(ScheduleError);
+});

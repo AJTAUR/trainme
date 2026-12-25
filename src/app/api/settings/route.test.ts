@@ -56,7 +56,7 @@ describe("/api/settings", () => {
 
   it("rejects invalid units, timezone, rest and autoRest with 400", async () => {
     for (const bad of [{ units: "stone" }, { timezone: "Mars/Base" }, { timezone: "" }, { restDefaultSec: 9 }, { restDefaultSec: 601 },
-      { restDefaultSec: 30.5 }, { restDefaultSec: "60" }, { autoRest: "yes" }, { goal: 5 }, { goal: "x".repeat(201) }, {}]) {
+      { restDefaultSec: 30.5 }, { restDefaultSec: "60" }, { autoRest: "yes" }, { goal: 5 }, { goal: "x".repeat(201) }, { goal: "a\u0000b" }, {}]) {
       expect((await PUT(put(bad))).status, JSON.stringify(bad)).toBe(400);
     }
     expect((await PUT(new Request("http://x/api/settings", { method: "PUT", body: "not json" }))).status).toBe(400);
