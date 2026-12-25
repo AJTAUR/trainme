@@ -88,6 +88,13 @@ describe("SettingsScreen", () => {
     expect(screen.getByText("abc123")).toBeTruthy();
   });
 
+  it("has the change password form in the Account card", async () => {
+    render(<SettingsScreen lockSha="abc123" />);
+    const account = (await screen.findByRole("heading", { name: "Account" })).closest("section")!;
+    expect(account.contains(screen.getByRole("button", { name: "Change password" }))).toBe(true);
+    expect(account.contains(screen.getByRole("button", { name: "Log out" }))).toBe(true);
+  });
+
   it("log out calls POST /api/logout then goes to /login", async () => {
     render(<SettingsScreen lockSha="abc123" />);
     fireEvent.click(await screen.findByRole("button", { name: "Log out" }));

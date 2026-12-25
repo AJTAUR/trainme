@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { EnableNotifications } from "@/components/EnableNotifications";
+import { ChangePassword } from "@/components/settings/ChangePassword";
 import { useSyncStatus } from "@/components/SyncProvider";
 import { deviceTimeZone, useSettings, type Settings } from "@/hooks/useSettings";
 import { clearOfflineShell } from "@/lib/swWarm";
@@ -181,6 +182,7 @@ export function SettingsScreen({ lockSha }: { lockSha: string }) {
       </Card>
 
       <Card title="Account">
+        <ChangePassword />
         <button type="button" onClick={() => void logout()} className="min-h-11 w-full rounded-lg border border-red-500 font-semibold text-red-400">Log out</button>
       </Card>
     </div>
