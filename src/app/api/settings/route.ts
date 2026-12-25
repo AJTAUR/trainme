@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
-import { SettingsError, getSettings, parseSettingsPatch, updateSettings } from "@/lib/settingsApi";
+import { SettingsError, getOwnerEmail, getSettings, parseSettingsPatch, updateSettings } from "@/lib/settingsApi";
 
 export const runtime = "nodejs";
 
 export async function GET(req: Request) {
   const tz = new URL(req.url).searchParams.get("tz");
-  return NextResponse.json(await getSettings(getDb(), tz));
+  const db = getDb();
+  // ownerEmail: this route is behind the session middleware (it is not in the public allowlist).
+  return NextResponse.json({ ...(await getSettings(db, tz)), ownerEmail: await getOwnerEmail(db) });
 }
 
 export async function PUT(req: Request) {

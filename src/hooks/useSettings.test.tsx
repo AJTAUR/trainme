@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { useSettings } from "./useSettings";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -15,6 +15,15 @@ describe("useSettings", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await result.current.refresh();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the owner's email apart from settings (a later setSettings must not drop it)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ units: "kg", timezone: "UTC", restDefaultSec: 90, autoRest: true, ownerEmail: "o@example.com" })));
+    const { result } = renderHook(() => useSettings());
+    await waitFor(() => expect(result.current.ownerEmail).toBe("o@example.com"));
+    expect(result.current.settings).not.toHaveProperty("ownerEmail");
+    act(() => result.current.setSettings({ units: "lb", timezone: "UTC", restDefaultSec: 60, autoRest: false }));
+    expect(result.current.ownerEmail).toBe("o@example.com");
   });
 
   it("stays null when the request fails", async () => {

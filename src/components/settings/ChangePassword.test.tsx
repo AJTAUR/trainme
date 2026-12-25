@@ -92,6 +92,24 @@ describe("ChangePassword", () => {
     expect([current(), next(), confirm()].map((i) => i.autocomplete)).toEqual(["current-password", "new-password", "new-password"]);
   });
 
+  it("has a hidden read-only username field with the owner's email before the password fields (Keychain)", () => {
+    const { container } = render(<ChangePassword ownerEmail="owner@example.com" />);
+    const hidden = container.querySelector('input[type="email"]') as HTMLInputElement;
+    expect(hidden.value).toBe("owner@example.com");
+    expect(hidden.readOnly).toBe(true);
+    expect(hidden.autocomplete).toBe("username");
+    expect(hidden.tabIndex).toBe(-1);
+    expect(hidden).toHaveAttribute("aria-hidden", "true");
+    expect(hidden.className).toMatch(/sr-only/);
+    expect(hidden.compareDocumentPosition(current()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByLabelText(/owner@example.com/)).toBeNull();
+  });
+
+  it("renders no username field when the email is unknown", () => {
+    const { container } = render(<ChangePassword />);
+    expect(container.querySelector('input[type="email"]')).toBeNull();
+  });
+
   it("says that other devices stay signed in", () => {
     render(<ChangePassword />);
     expect(screen.getByText(/Other devices stay signed in until their login expires \(up to 30 days\)/)).toBeInTheDocument();

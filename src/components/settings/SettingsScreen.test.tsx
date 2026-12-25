@@ -21,7 +21,7 @@ beforeEach(() => {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ url, method, body });
-    if (url.startsWith("/api/settings") && method === "GET") return Response.json(initial);
+    if (url.startsWith("/api/settings") && method === "GET") return Response.json({ ...initial, ownerEmail: "owner@example.com" });
     if (url === "/api/settings" && method === "PUT") return Response.json({ settings: { ...initial, ...body }, convertedTemplates: 3 });
     return Response.json({ ok: true });
   }));
@@ -32,6 +32,12 @@ const puts = () => calls.filter((c) => c.method === "PUT");
 const WARNING = /Saved workout weights will be converted and rounded \(for example 20 lb becomes 10 kg\)\. Switching back may not return the original numbers\. Past workouts keep the unit they were logged in\./;
 
 describe("SettingsScreen", () => {
+  it("hands the owner's email to the change-password form as a hidden username field", async () => {
+    const { container } = render(<SettingsScreen lockSha="abc123" />);
+    await screen.findByRole("radio", { name: "kg" });
+    expect((container.querySelector('input[type="email"]') as HTMLInputElement).value).toBe("owner@example.com");
+  });
+
   it("shows the unit warning and does not PUT until confirmed", async () => {
     render(<SettingsScreen lockSha="abc123" />);
     fireEvent.click(await screen.findByRole("radio", { name: "kg" }));

@@ -19,6 +19,12 @@ export async function getSettings(db: Db, clientTz?: string | null): Promise<Set
   return row ? pick(row) : { units: "lb", timezone: ctx.timezone, restDefaultSec: 60, autoRest: false };
 }
 
+/** The one login's email, or null before setup. Only for authenticated routes (it is a hint for password managers). */
+export async function getOwnerEmail(db: Db): Promise<string | null> {
+  const [owner] = await db.select({ email: users.email }).from(users).limit(1);
+  return owner?.email ?? null;
+}
+
 export function parseSettingsPatch(body: unknown): Partial<Settings> {
   if (typeof body !== "object" || body === null || Array.isArray(body)) throw new SettingsError("Invalid body");
   const b = body as Record<string, unknown>;

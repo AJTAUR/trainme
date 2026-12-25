@@ -16,13 +16,19 @@ export const deviceTimeZone = () => {
  */
 export function useSettings() {
   const [settings, setSettings] = useState<Settings | null>(null);
+  // Kept out of Settings: PUT answers replace `settings` and must not drop it.
+  const [ownerEmail, setOwnerEmail] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
       const res = await fetch(`/api/settings?tz=${encodeURIComponent(deviceTimeZone())}`);
       if (!res.ok) return;
-      const body = (await res.json()) as Partial<Settings> | null;
-      if (body && (body.units === "lb" || body.units === "kg") && typeof body.timezone === "string") setSettings(body as Settings);
+      const body = (await res.json()) as (Partial<Settings> & { ownerEmail?: unknown }) | null;
+      if (body && (body.units === "lb" || body.units === "kg") && typeof body.timezone === "string") {
+        const { ownerEmail: email, ...rest } = body;
+        setSettings(rest as Settings);
+        setOwnerEmail(typeof email === "string" ? email : null);
+      }
     } catch {
       // offline: keep whatever we had
     }
@@ -34,5 +40,5 @@ export function useSettings() {
     void refresh();
   }, [refresh]);
 
-  return { settings, setSettings, refresh };
+  return { settings, setSettings, ownerEmail, refresh };
 }

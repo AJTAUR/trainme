@@ -6,6 +6,7 @@ import path from "node:path";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { POST as login } from "@/app/api/login/route";
+import { eq } from "drizzle-orm";
 import * as client from "@/db/client";
 import { users } from "@/db/schema";
 import { SESSION_COOKIE, createSessionToken, hashPassword, verifySessionToken } from "@/lib/auth";
@@ -28,6 +29,7 @@ beforeAll(async () => {
 afterEach(() => vi.restoreAllMocks());
 afterAll(() => { vi.unstubAllEnvs(); client.resetDbForTests(); rmSync(dir, { recursive: true, force: true }); });
 
+const db = () => client.getDb();
 const signIn = (password: string) =>
   login(new Request("https://app.example/api/login", { method: "POST", body: JSON.stringify({ email: "owner@example.com", password }) }));
 const post = async (body: string, token?: string) =>
@@ -62,6 +64,36 @@ it("a failed change sets no cookie and echoes no password", async () => {
   expect(res.status).toBe(401);
   expect(res.headers.get("set-cookie")).toBeNull();
   expect(await res.text()).not.toMatch(/fake-/);
+});
+
+it.each([
+  ["development", false],
+  ["production", true],
+])("the re-issued cookie is HttpOnly, SameSite=lax, Path=/, 30 days (NODE_ENV=%s: Secure=%s)", async (env, secure) => {
+  vi.stubEnv("NODE_ENV", env);
+  try {
+    const res = await post(JSON.stringify({ currentPassword: OLD, newPassword: NEW }), await createSessionToken(userId));
+    expect(res.status).toBe(200);
+    const cookie = res.headers.get("set-cookie")!;
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(cookie).toMatch(/SameSite=lax/i);
+    expect(cookie).toMatch(/Path=\//i);
+    expect(cookie).toMatch(/Max-Age=2592000/i);
+    expect(/;\s*Secure/i.test(cookie)).toBe(secure);
+  } finally {
+    vi.stubEnv("NODE_ENV", "test");
+    await db().update(users).set({ passwordHash: await hashPassword(OLD) }).where(eq(users.id, userId));
+  }
+});
+
+it("login never caps the password: a legacy 100-character password still signs in", async () => {
+  const legacy = "fake-legacy-".repeat(9);
+  await db().update(users).set({ passwordHash: await hashPassword(legacy) }).where(eq(users.id, userId));
+  try {
+    expect((await signIn(legacy)).status).toBe(200);
+  } finally {
+    await db().update(users).set({ passwordHash: await hashPassword(OLD) }).where(eq(users.id, userId));
+  }
 });
 
 it("changes the password, renews this device's cookie; login works with the new password only", async () => {

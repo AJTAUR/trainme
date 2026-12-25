@@ -23,11 +23,17 @@ beforeEach(async () => {
 describe("/api/settings", () => {
   it("GET returns defaults when no row exists (and uses the device tz fallback once)", async () => {
     const s = await (await GET(get())).json();
-    expect(s).toEqual({ units: "lb", timezone: "UTC", restDefaultSec: 60, autoRest: false });
+    expect(s).toEqual({ units: "lb", timezone: "UTC", restDefaultSec: 60, autoRest: false, ownerEmail: "o@x.com" });
     const s2 = await (await GET(get("?tz=America/Chicago"))).json();
     expect(s2.timezone).toBe("America/Chicago");
     // now persisted: a later device zone no longer wins
     expect((await (await GET(get("?tz=Asia/Tokyo"))).json()).timezone).toBe("America/Chicago");
+  });
+
+  it("GET includes the owner's email (for the password-manager hint); PUT does not echo it", async () => {
+    expect((await (await GET(get())).json()).ownerEmail).toBe("o@x.com");
+    const put1 = await (await PUT(put({ autoRest: true }))).json();
+    expect(JSON.stringify(put1)).not.toContain("o@x.com");
   });
 
   it("PUT creates the row when missing and stores valid values", async () => {

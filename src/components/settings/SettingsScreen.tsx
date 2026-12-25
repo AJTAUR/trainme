@@ -33,7 +33,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 
 export function SettingsScreen({ lockSha }: { lockSha: string }) {
   const router = useRouter();
-  const { settings, setSettings } = useSettings();
+  const { settings, setSettings, ownerEmail } = useSettings();
   const sync = useSyncStatus();
   const [pendingUnit, setPendingUnit] = useState<"lb" | "kg" | null>(null);
   const [tzDraft, setTzDraft] = useState<string | null>(null);
@@ -182,7 +182,7 @@ export function SettingsScreen({ lockSha }: { lockSha: string }) {
       </Card>
 
       <Card title="Account">
-        <ChangePassword />
+        <ChangePassword ownerEmail={ownerEmail} />
         <button type="button" onClick={() => void logout()} className="min-h-11 w-full rounded-lg border border-red-500 font-semibold text-red-400">Log out</button>
       </Card>
     </div>

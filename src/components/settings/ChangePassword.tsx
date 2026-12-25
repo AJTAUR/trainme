@@ -6,8 +6,11 @@ import { PASSWORD_MIN as MIN, newPasswordProblem } from "@/lib/account/passwordR
 const FAILED = "Could not change the password. Try again in a minute.";
 const input = "min-h-11 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 text-base";
 
-/** Change password form (Settings, Account). The values live only in this form's state. */
-export function ChangePassword() {
+/**
+ * Change password form (Settings, Account). The values live only in this form's state. The hidden
+ * username field lets iOS Keychain / password managers pair the new password with the right login.
+ */
+export function ChangePassword({ ownerEmail }: { ownerEmail?: string | null }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -60,6 +63,12 @@ export function ChangePassword() {
   return (
     <form onSubmit={(e) => void onSubmit(e)} className="space-y-3">
       <h3 className="text-sm font-semibold">Change password</h3>
+      {ownerEmail && (
+        <input
+          type="email" name="username" autoComplete="username" value={ownerEmail} readOnly tabIndex={-1} aria-hidden="true"
+          className="sr-only"
+        />
+      )}
       {field("Current password", current, setCurrent, "current-password")}
       {field(`New password (at least ${MIN} characters)`, next, setNext, "new-password")}
       {field("Repeat new password", confirm, setConfirm, "new-password")}
